@@ -599,11 +599,13 @@ export function HardwareAndPresets() {
                       <select
                         className="form-select"
                         value={editingPreset.audioMode ?? "copy"}
-                        onChange={(e) => setEditingPreset({ ...editingPreset, audioMode: e.target.value as "copy" | "aac" | "ac3" })}
+                        onChange={(e) => setEditingPreset({ ...editingPreset, audioMode: e.target.value as NonNullable<Preset["audioMode"]> })}
                       >
                         <option value="copy">Copy Original Streams (Passthrough)</option>
                         <option value="aac">Re-encode to AAC Stereo/5.1 (Direct-play safe)</option>
                         <option value="ac3">Re-encode to AC3 (Surround compatible)</option>
+                        <option value="eac3">Re-encode to EAC3 (Dolby Digital Plus)</option>
+                        <option value="opus">Re-encode to Opus (Maximum efficiency)</option>
                         <option value="smart">Smart (Re-encode lossless audio to AAC, copy the rest)</option>
                       </select>
                     </div>
@@ -756,6 +758,62 @@ export function HardwareAndPresets() {
                         <strong style={{ fontSize: "0.92rem" }}>Add a stereo track to surround-only files</strong>
                         <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
                           Adds an AAC 2.0 downmix so TVs and phones can direct-play without the media server converting audio.
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="form-group">
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                        cursor: "pointer",
+                        padding: "0.75rem 1rem",
+                        backgroundColor: "var(--bg-surface)",
+                        borderRadius: "var(--radius-md)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--accent-primary)" }}
+                        checked={editingPreset.normalizeAudio ?? false}
+                        onChange={(e) => setEditingPreset({ ...editingPreset, normalizeAudio: e.target.checked })}
+                      />
+                      <div>
+                        <strong style={{ fontSize: "0.92rem" }}>Normalize audio loudness (EBU R128)</strong>
+                        <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                          Applies loudnorm when audio is re-encoded so quiet dialogue and loud action scenes stay balanced.
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="form-group">
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                        cursor: "pointer",
+                        padding: "0.75rem 1rem",
+                        backgroundColor: "var(--bg-surface)",
+                        borderRadius: "var(--radius-md)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        style={{ width: "1.2rem", height: "1.2rem", accentColor: "var(--accent-primary)" }}
+                        checked={editingPreset.extractSubtitles ?? false}
+                        onChange={(e) => setEditingPreset({ ...editingPreset, extractSubtitles: e.target.checked })}
+                      />
+                      <div>
+                        <strong style={{ fontSize: "0.92rem" }}>Extract text subtitles to sidecar files</strong>
+                        <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                          Saves embedded SRT, ASS, and VTT subtitles next to the media file before replacing the original.
                         </div>
                       </div>
                     </label>

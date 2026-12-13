@@ -72,4 +72,20 @@ describe("walkLibrary", () => {
     const paths = await walkLibrary(root);
     expect(paths).toEqual([join(root, "valid.mp4")]);
   });
+
+  it("respects .shrinkarrignore files (empty ignores folder, patterns ignore matching entries)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "shrinkarr-walk-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "ignored-dir"), { recursive: true });
+    await mkdir(join(root, "partial-dir"), { recursive: true });
+    await writeFile(join(root, "keep.mkv"), "v");
+    await writeFile(join(root, "ignored-dir", ".shrinkarrignore"), "");
+    await writeFile(join(root, "ignored-dir", "skip.mkv"), "v");
+    await writeFile(join(root, "partial-dir", ".shrinkarrignore"), "*sample*\n");
+    await writeFile(join(root, "partial-dir", "movie-sample.mkv"), "v");
+    await writeFile(join(root, "partial-dir", "movie.mkv"), "v");
+
+    const paths = (await walkLibrary(root)).sort();
+    expect(paths).toEqual([join(root, "keep.mkv"), join(root, "partial-dir", "movie.mkv")].sort());
+  });
 });
