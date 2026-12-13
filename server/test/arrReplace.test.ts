@@ -62,4 +62,34 @@ describe("replaceCorruptMediaInArr", () => {
       body: JSON.stringify({ name: "EpisodeSearch", episodeIds: [101] }),
     });
   });
+
+  it("continues to Sonarr when Radarr fails and refuses deletion without associated episode IDs", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith("http://radarr:7878")) {
+        throw new Error("Radarr offline");
+      }
+      if (url.endsWith("/api/v3/series")) {
+        return new Response(JSON.stringify([{ id: 7, title: "Test Show", path: "/tv/Test Show" }]), { status: 200 });
+      }
+      if (url.endsWith("/api/v3/episodefile?seriesId=7")) {
+        return new Response(JSON.stringify([{ id: 55, path: "/tv/Test Show/S01E01.mkv" }]), { status: 200 });
+      }
+      if (url.endsWith("/api/v3/episode?seriesId=7")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(null, { status: 204 });
+    }));
+
+    await expect(replaceCorruptMediaInArr("/media/tv/Test Show/S01E01.mkv", {
+      integrations: {
+        radarr: { url: "http://radarr:7878", apiKey: "radarr-key" },
+        sonarr: { url: "http://sonarr:8989", apiKey: "sonarr-key" },
+      },
+      webhooks: { pathMappings: [{ from: "/tv", to: "/media/tv" }] },
+    })).rejects.toThrow("no associated episodes found");
+
+    expect(calls.some((u) => u.includes("episodefile/55"))).toBe(false);
+  });
 });

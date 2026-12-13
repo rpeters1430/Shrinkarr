@@ -426,8 +426,12 @@ export function buildFfmpegArgs(
     audioEncoded = false;
   }
 
-  if (preset.normalizeAudio && audioEncoded) {
-    args.push("-af", "loudnorm=I=-16:TP=-1.5:LRA=11");
+  if (preset.normalizeAudio) {
+    if (audioEncoded) {
+      args.push("-af", "loudnorm=I=-16:TP=-1.5:LRA=11");
+    } else if (selection?.stereoSource) {
+      args.push(`-filter:a:${selection.audio.length}`, "loudnorm=I=-16:TP=-1.5:LRA=11");
+    }
   }
 
   // The added stereo track is always the last audio output. ffmpeg applies

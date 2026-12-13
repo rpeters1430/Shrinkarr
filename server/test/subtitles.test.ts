@@ -31,9 +31,11 @@ describe("subtitle sidecar helpers", () => {
     const first = buildSubtitleSidecarPath(mediaPath, { language: "eng", isForced: false, isHearingImpaired: false }, "srt", used);
     const forced = buildSubtitleSidecarPath(mediaPath, { language: "eng", isForced: true, isHearingImpaired: false }, "srt", used);
     const sdh = buildSubtitleSidecarPath(mediaPath, { language: "eng", isForced: false, isHearingImpaired: true }, "srt", used);
+    const sanitized = buildSubtitleSidecarPath(mediaPath, { language: "/../../outside", isForced: false, isHearingImpaired: false }, "srt", used);
 
     expect(first).toBe(join(dir, "Movie (2024).eng.2.srt"));
     expect(forced).toBe(join(dir, "Movie (2024).eng.forced.srt"));
     expect(sdh).toBe(join(dir, "Movie (2024).eng.sdh.srt"));
+    expect(sanitized).toBe(join(dir, "Movie (2024).outside.srt"));
   });
 });

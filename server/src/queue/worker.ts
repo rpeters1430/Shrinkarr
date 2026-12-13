@@ -614,6 +614,29 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
     return;
   }
 
+  if (preset.extractSubtitles && originalProbe.subtitleTracks?.length) {
+    try {
+      await extractTextSubtitles(job.filePath, finalDestinationPath, originalProbe.subtitleTracks, {
+        signal,
+        failOnError: preset.subtitleMode === "drop",
+        onLog: (msg) => log.add(msg),
+      });
+    } catch (subErr) {
+      await cleanupTemp(tempOutputPath);
+      if (signal?.aborted) {
+        stop(signal);
+        return;
+      }
+      fail(`Subtitle extraction failed: ${(subErr as Error).message}`);
+      return;
+    }
+    if (signal?.aborted) {
+      await cleanupTemp(tempOutputPath);
+      stop(signal);
+      return;
+    }
+  }
+
   let sourceStatBeforeReplace;
   try {
     sourceStatBeforeReplace = await stat(job.filePath);
@@ -626,13 +649,6 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
     await cleanupTemp(tempOutputPath);
     fail("Source file changed during the encode, so the output was discarded and the new source kept");
     return;
-  }
-
-  if (preset.extractSubtitles && originalProbe.subtitleTracks?.length) {
-    await extractTextSubtitles(job.filePath, finalDestinationPath, originalProbe.subtitleTracks, {
-      signal,
-      onLog: (msg) => log.add(msg),
-    });
   }
 
   try {
@@ -791,8 +807,10 @@ async function processHealthJob(job: Job, deps: WorkerDeps, signal?: AbortSignal
   }
 
   let probe: MediaProbe;
+  let checkedStat;
   try {
     probe = await probeFile(job.filePath);
+    checkedStat = await stat(job.filePath);
   } catch (err) {
     const error = `Unverifiable: Could not read the file: ${(err as Error).message}`;
     filesRepo.setHealth(job.filePath, "unverifiable", mode, error);
@@ -817,14 +835,23 @@ async function processHealthJob(job: Job, deps: WorkerDeps, signal?: AbortSignal
       filesRepo.setHealth(job.filePath, "corrupt", mode, result.errors.join("\n"));
       if (config.integrations?.autoReplaceCorrupt) {
         try {
-          const arrResult = await replaceCorruptMediaInArr(job.filePath, config);
+          const arrResult = await replaceCorruptMediaInArr(job.filePath, config, {
+            signal,
+            expectedSizeBytes: checkedStat.size,
+            expectedMtimeMs: checkedStat.mtimeMs,
+          });
           if (arrResult.replaced) {
             filesRepo.deleteFileByPath(job.filePath);
             log.add(arrResult.detail ?? `Triggered ${arrResult.service} replacement for corrupt file.`);
           } else {
-            log.add("Auto-replace corrupt enabled, but no matching Sonarr/Radarr file was found.");
+            log.add(arrResult.detail ?? "Auto-replace corrupt enabled, but no matching Sonarr/Radarr file was found.");
           }
         } catch (arrErr) {
+          if (signal?.aborted) {
+            finishJob(job, deps, log, startedAt, fileRec);
+            stopForSignal(job, jobsRepo, signal);
+            return;
+          }
           log.add(`Auto-replace corrupt failed: ${(arrErr as Error).message}`);
         }
       }

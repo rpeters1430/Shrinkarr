@@ -7,6 +7,7 @@ import { probeFile } from "../media/ffprobe.js";
 import { runVideoQualityGate } from "../transcode/qualityGate.js";
 import { resolveVaapiDecodeDevice } from "../transcode/hardware.js";
 import { verifyOutput } from "../transcode/verify.js";
+import { extractTextSubtitles } from "../transcode/subtitles.js";
 import { replaceOriginal, cleanupTemp } from "./atomicReplace.js";
 import { schedulePostJobHooks } from "./postJobHooks.js";
 import { waitForFileStable } from "../utils/fileLock.js";
@@ -102,6 +103,15 @@ export async function finalizeRemoteJob(
       return fail(`Quality gate could not run: ${(error as Error).message}`);
     }
     if (!quality.ok) return fail(`Quality gate failed: ${quality.reason ?? "SSIM score unavailable"}`);
+  }
+  if (preset.extractSubtitles && sourceProbe.subtitleTracks?.length) {
+    try {
+      await extractTextSubtitles(job.filePath, finalPath, sourceProbe.subtitleTracks, {
+        failOnError: preset.subtitleMode === "drop",
+      });
+    } catch (subErr) {
+      return fail(`Subtitle extraction failed: ${(subErr as Error).message}`);
+    }
   }
   if (!jobsRepo.isRemoteLeaseCurrent(job.id, input.workerId, input.leaseId)) return fail("Lease expired before output replacement");
   const replaceLeaseSeconds = Math.max(90, (config.queue.fileLockRetryAttempts ?? 5) * (config.queue.fileLockRetryDelaySeconds ?? 5) + 30);

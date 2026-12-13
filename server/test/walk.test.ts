@@ -77,10 +77,13 @@ describe("walkLibrary", () => {
     const root = await mkdtemp(join(tmpdir(), "shrinkarr-walk-"));
     tempDirs.push(root);
     await mkdir(join(root, "ignored-dir"), { recursive: true });
+    await mkdir(join(root, "[HDR]"), { recursive: true });
     await mkdir(join(root, "partial-dir"), { recursive: true });
     await writeFile(join(root, "keep.mkv"), "v");
     await writeFile(join(root, "ignored-dir", ".shrinkarrignore"), "");
     await writeFile(join(root, "ignored-dir", "skip.mkv"), "v");
+    await writeFile(join(root, "[HDR]", ".shrinkarrignore"), "");
+    await writeFile(join(root, "[HDR]", "hdr-skip.mkv"), "v");
     await writeFile(join(root, "partial-dir", ".shrinkarrignore"), "*sample*\n");
     await writeFile(join(root, "partial-dir", "movie-sample.mkv"), "v");
     await writeFile(join(root, "partial-dir", "movie.mkv"), "v");

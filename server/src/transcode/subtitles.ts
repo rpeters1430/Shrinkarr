@@ -26,7 +26,7 @@ export function buildSubtitleSidecarPath(
   const dir = dirname(mediaPath);
   const stem = basename(mediaPath, extname(mediaPath));
   const parts = [stem];
-  const lang = track.language?.trim().toLowerCase();
+  const lang = track.language?.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
   if (lang && lang !== "und") parts.push(lang);
   if (track.isForced) parts.push("forced");
   if (track.isHearingImpaired) parts.push("sdh");
@@ -79,14 +79,16 @@ export async function extractTextSubtitles(
   sourcePath: string,
   destinationPath: string,
   subtitleTracks: readonly SubtitleTrack[] | undefined,
-  options: { signal?: AbortSignal; onLog?: (msg: string) => void } = {},
+  options: { signal?: AbortSignal; failOnError?: boolean; onLog?: (msg: string) => void } = {},
 ): Promise<string[]> {
   if (!subtitleTracks || subtitleTracks.length === 0) return [];
   const extracted: string[] = [];
   const usedPaths = new Set<string>();
 
   for (const track of subtitleTracks) {
-    if (options.signal?.aborted) break;
+    if (options.signal?.aborted) {
+      throw new Error("Subtitle extraction aborted");
+    }
     const mapping = sidecarExtensionForSubtitle(track.codec);
     if (!mapping) continue;
 
@@ -99,7 +101,14 @@ export async function extractTextSubtitles(
       extracted.push(sidecarPath);
       options.onLog?.(`Extracted subtitle #${track.index} (${track.codec}) -> ${basename(sidecarPath)}`);
     } catch (err) {
-      options.onLog?.(`Skipped subtitle #${track.index} extraction: ${(err as Error).message}`);
+      if (options.signal?.aborted) {
+        throw err;
+      }
+      const message = `Skipped subtitle #${track.index} extraction: ${(err as Error).message}`;
+      options.onLog?.(message);
+      if (options.failOnError) {
+        throw new Error(`Subtitle extraction failed for stream #${track.index}: ${(err as Error).message}`, { cause: err });
+      }
     }
   }
   return extracted;

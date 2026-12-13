@@ -89,7 +89,8 @@ async function loadShrinkarrIgnoreGlobs(normalizedRoot: string): Promise<string[
   const globs: string[] = [];
   for (const relFile of ignoreFiles) {
     const content = await readFile(posix.join(normalizedRoot, relFile), "utf8").catch(() => "");
-    const relDir = dirname(relFile) === "." ? "" : dirname(relFile).replace(/\\/g, "/");
+    const rawRelDir = dirname(relFile) === "." ? "" : dirname(relFile).replace(/\\/g, "/");
+    const relDir = rawRelDir ? fg.escapePath(rawRelDir) : "";
     const lines = content
       .split(/\r?\n/)
       .map((line) => line.trim())
