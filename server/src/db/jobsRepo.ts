@@ -147,16 +147,17 @@ export class JobsRepo {
 
   extendRemoteLease(jobId: string, workerId: string, leaseId: string, leaseSeconds = 90): boolean {
     const now = new Date();
+    const nowIso = now.toISOString();
     const expiresAt = new Date(now.getTime() + leaseSeconds * 1000).toISOString();
     const result = this.db.prepare(`UPDATE jobs SET lease_expires_at = ?, updated_at = ?
-      WHERE id = ? AND status = 'running' AND worker_id = ? AND lease_id = ?`)
-      .run(expiresAt, now.toISOString(), jobId, workerId, leaseId);
+      WHERE id = ? AND status = 'running' AND worker_id = ? AND lease_id = ? AND lease_expires_at > ?`)
+      .run(expiresAt, nowIso, jobId, workerId, leaseId, nowIso);
     return Number(result.changes) === 1;
   }
 
   ownsRemoteLease(jobId: string, workerId: string, leaseId: string): boolean {
     return this.db.prepare(`SELECT 1 FROM jobs WHERE id = ? AND status = 'running'
-      AND worker_id = ? AND lease_id = ?`).get(jobId, workerId, leaseId) !== undefined;
+      AND worker_id = ? AND lease_id = ? AND lease_expires_at > ?`).get(jobId, workerId, leaseId, new Date().toISOString()) !== undefined;
   }
 
   isRemoteLeaseCurrent(jobId: string, workerId: string, leaseId: string): boolean {
@@ -389,7 +390,7 @@ export class JobsRepo {
   markCancelled(id: string): void {
     this.lastProgressTimes.delete(id);
     this.db
-      .prepare("UPDATE jobs SET status = 'cancelled', worker_id = NULL, lease_id = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?")
+      .prepare("UPDATE jobs SET status = 'cancelled', worker_id = NULL, lease_id = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND status IN ('pending', 'running')")
       .run(new Date().toISOString(), id);
   }
 
@@ -417,6 +418,31 @@ export class JobsRepo {
       .prepare("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE status = 'pending'")
       .run(new Date().toISOString());
     return Number(result.changes);
+  }
+
+  cancelPendingWhere(predicate: (filePath: string) => boolean): number {
+    const rows = this.db
+      .prepare("SELECT id, file_path FROM jobs WHERE status = 'pending'")
+      .all() as unknown as Array<{ id: string; file_path: string }>;
+    const toCancel = rows.filter((row) => predicate(row.file_path));
+    if (toCancel.length === 0) return 0;
+
+    const now = new Date().toISOString();
+    const stmt = this.db.prepare(
+      "UPDATE jobs SET status = 'cancelled', worker_id = NULL, lease_id = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND status = 'pending'",
+    );
+    this.db.exec("BEGIN TRANSACTION");
+    try {
+      for (const row of toCancel) {
+        this.lastProgressTimes.delete(row.id);
+        stmt.run(now, row.id);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    return toCancel.length;
   }
 
   clearHistory(): number {

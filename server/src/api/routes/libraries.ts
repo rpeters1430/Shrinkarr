@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { existsSync } from "node:fs";
 import { relative } from "node:path";
 import { z } from "zod";
 import { scanCoordinator } from "../../scanner/coordinator.js";
@@ -134,16 +135,20 @@ export async function libraryRoutes(fastify: FastifyInstance): Promise<void> {
 
   fastify.delete<{ Params: { id: string } }>("/api/libraries/:id", async (request, reply) => {
     const { id } = request.params;
-    const filtered = fastify.ctx.config.libraries.filter((l) => l.id !== id);
-    if (filtered.length === fastify.ctx.config.libraries.length) {
+    const deletedLib = fastify.ctx.config.libraries.find((l) => l.id === id);
+    if (!deletedLib) {
       return reply.code(404).send({ error: `Library "${id}" not found` });
     }
+    const filtered = fastify.ctx.config.libraries.filter((l) => l.id !== id);
 
     const newConfig = { ...fastify.ctx.config, libraries: filtered };
     applyConfig(fastify.ctx, newConfig);
 
-    // Prune indexed files for this library from the database
+    // Prune indexed files and pending jobs for this library from the database
     fastify.ctx.filesRepo.deleteFilesByLibrary(id);
+    fastify.ctx.jobsRepo.cancelPendingWhere(
+      (filePath) => isPathInsideLibraries(filePath, [deletedLib]) && !isPathInsideLibraries(filePath, filtered),
+    );
 
     return reply.send({ success: true, id });
   });
@@ -264,12 +269,14 @@ export async function libraryRoutes(fastify: FastifyInstance): Promise<void> {
       selectedFiles.push(file);
     }
 
+    const checkDisk = existsSync(library.path);
     const candidates: Array<{ filePath: string; presetId: string; originalSizeBytes: number }> = [];
     const results = selectedFiles.map((file) => {
       const relativePath = relativeInsideLibrary(file.path, library);
       const baseResult = { filePath: file.path, relativePath, status: "skipped" as const };
       if (file.ignored) return { ...baseResult, reason: "File is ignored" };
       if (file.healthStatus === "corrupt") return { ...baseResult, reason: "File failed its health check" };
+      if (checkDisk && !existsSync(file.path)) return { ...baseResult, reason: "File no longer exists on disk" };
       if (jobsRepo.hasActiveJobForPath(file.path)) return { ...baseResult, reason: "A job is already pending or running" };
 
       const resolved = resolveIndexedFileDecision(file, library, config.presets);
@@ -305,11 +312,14 @@ export async function libraryRoutes(fastify: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: `No valid preset found for library "${library.name}"` });
     }
 
+    const checkDisk = existsSync(library.path);
     const eligible = filesRepo.getEligibleFiles(library.id);
     const toQueue = (library.rules?.length ?? 0) === 0
-      ? eligible.map((file) => ({ filePath: file.path, presetId: preset.id, originalSizeBytes: file.sizeBytes }))
+      ? eligible
+        .filter((file) => !checkDisk || existsSync(file.path))
+        .map((file) => ({ filePath: file.path, presetId: preset.id, originalSizeBytes: file.sizeBytes }))
       : filesRepo.getFilesByLibrary(library.id).flatMap((file) => {
-        if (file.ignored || file.healthStatus === "corrupt") return [];
+        if (file.ignored || file.healthStatus === "corrupt" || (checkDisk && !existsSync(file.path))) return [];
         const resolved = resolveIndexedFileDecision(file, library, config.presets);
         return resolved.status === "ready" && resolved.action === "optimize" && resolved.presetId
           ? [{ filePath: file.path, presetId: resolved.presetId, originalSizeBytes: file.sizeBytes }]

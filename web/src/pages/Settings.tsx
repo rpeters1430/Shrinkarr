@@ -1073,7 +1073,7 @@ export function Settings() {
               <input id="remote-worker-name" className="form-input" maxLength={80} value={remoteWorkerName}
                 onChange={(e) => setRemoteWorkerName(e.target.value)} placeholder="e.g. encoder-bedroom" />
             </div>
-            <button className="btn btn-primary" disabled={!remoteWorkerName.trim() || remoteWorkerBusy}
+            <button type="button" className="btn btn-primary" disabled={!remoteWorkerName.trim() || remoteWorkerBusy}
               onClick={() => void handleCreateRemoteWorker()}>
               {remoteWorkerBusy ? "Working…" : "Create worker token"}
             </button>
@@ -1082,7 +1082,7 @@ export function Settings() {
             <div role="status" style={{ border: "1px solid var(--accent-emerald)", borderRadius: 8, padding: "1rem", marginBottom: "1rem" }}>
               <strong>Copy this token now. It will not be shown again.</strong>
               <code style={{ display: "block", overflowWrap: "anywhere", marginTop: "0.5rem", userSelect: "all" }}>{issuedWorkerToken}</code>
-              <button className="btn btn-secondary" style={{ marginTop: "0.75rem" }} onClick={() => setIssuedWorkerToken(null)}>Dismiss</button>
+              <button type="button" className="btn btn-secondary" style={{ marginTop: "0.75rem" }} onClick={() => setIssuedWorkerToken(null)}>Dismiss</button>
             </div>
           )}
           {remoteWorkerError && <p role="alert" style={{ color: "var(--accent-red, var(--accent-danger-fallback))" }}>{remoteWorkerError}</p>}
@@ -1101,7 +1101,7 @@ export function Settings() {
                     </div>
                     {worker.lastError && <div style={{ color: "var(--accent-red, var(--accent-danger-fallback))", fontSize: "0.78rem" }}>{worker.lastError}</div>}
                   </div>
-                  {worker.status !== "revoked" && <button className="btn btn-secondary" disabled={remoteWorkerBusy}
+                  {worker.status !== "revoked" && <button type="button" className="btn btn-secondary" disabled={remoteWorkerBusy}
                     onClick={() => void handleRevokeRemoteWorker(worker)}>Revoke</button>}
                 </div>
               ))}

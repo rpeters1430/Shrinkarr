@@ -112,32 +112,35 @@ function tracksOf(raw: FfprobeOutput): { audioTracks: AudioTrack[]; subtitleTrac
   return { audioTracks, subtitleTracks };
 }
 
+function parsePositiveNumber(raw: string | undefined): number {
+  if (!raw) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function parseFfprobeOutput(raw: FfprobeOutput): MediaProbe {
-  const videoStream =
-    raw.streams.find((s) => s.codec_type === "video" && (!s.disposition || !s.disposition.attached_pic)) ??
-    raw.streams.find((s) => s.codec_type === "video");
+  const videoStream = raw.streams.find((s) => s.codec_type === "video" && (!s.disposition || !s.disposition.attached_pic));
   const audioStreams = raw.streams.filter((s) => s.codec_type === "audio");
   const primaryAudio = audioStreams[0];
   const subtitleStreams = raw.streams.filter((s) => s.codec_type === "subtitle");
 
-  const durationSeconds = raw.format.duration ? parseFloat(raw.format.duration) : 0;
-  const sizeBytes = raw.format.size ? parseInt(raw.format.size, 10) : 0;
+  const durationSeconds = parsePositiveNumber(raw.format.duration);
+  const sizeBytes = Math.floor(parsePositiveNumber(raw.format.size));
 
   if (!videoStream) {
     if (!primaryAudio) {
       throw new Error("ffprobe output has no video or audio stream");
     }
 
+    const rawBitRate = parsePositiveNumber(raw.format.bit_rate) || parsePositiveNumber(primaryAudio.bit_rate);
     let audioBitrateKbps = 0;
-    if (raw.format.bit_rate) {
-      audioBitrateKbps = Math.round(parseInt(raw.format.bit_rate, 10) / 1000);
-    } else if (primaryAudio.bit_rate) {
-      audioBitrateKbps = Math.round(parseInt(primaryAudio.bit_rate, 10) / 1000);
+    if (rawBitRate > 0) {
+      audioBitrateKbps = Math.round(rawBitRate / 1000);
     } else if (durationSeconds > 0 && sizeBytes > 0) {
       audioBitrateKbps = Math.round((sizeBytes * 8) / (durationSeconds * 1000));
     }
 
-    const audioCodec = primaryAudio.codec_name.toLowerCase();
+    const audioCodec = (primaryAudio.codec_name ?? "unknown").toLowerCase();
 
     return {
       mediaKind: "audio",
@@ -164,9 +167,10 @@ export function parseFfprobeOutput(raw: FfprobeOutput): MediaProbe {
   const width = videoStream.width ?? 0;
   const height = videoStream.height ?? 0;
 
+  const rawVideoBitRate = parsePositiveNumber(raw.format.bit_rate);
   let bitrateKbps = 0;
-  if (raw.format.bit_rate) {
-    bitrateKbps = Math.round(parseInt(raw.format.bit_rate, 10) / 1000);
+  if (rawVideoBitRate > 0) {
+    bitrateKbps = Math.round(rawVideoBitRate / 1000);
   } else if (durationSeconds > 0 && sizeBytes > 0) {
     bitrateKbps = Math.round((sizeBytes * 8) / (durationSeconds * 1000));
   }
@@ -190,7 +194,7 @@ export function parseFfprobeOutput(raw: FfprobeOutput): MediaProbe {
     durationSeconds,
     videoDurationSeconds: videoDurationOf(videoStream),
     sizeBytes,
-    videoCodec: videoStream.codec_name.toLowerCase(),
+    videoCodec: (videoStream.codec_name ?? "unknown").toLowerCase(),
     container: raw.format.format_name?.split(",")[0] ?? "unknown",
     width,
     height,
@@ -203,7 +207,7 @@ export function parseFfprobeOutput(raw: FfprobeOutput): MediaProbe {
     audioCodec: primaryAudio?.codec_name ?? "none",
     audioChannels: primaryAudio?.channels ?? (primaryAudio ? 2 : 0),
     subtitleCount: subtitleStreams.length,
-    isLosslessAudio: primaryAudio ? LOSSLESS_AUDIO_CODECS.has(primaryAudio.codec_name.toLowerCase()) : false,
+    isLosslessAudio: primaryAudio ? LOSSLESS_AUDIO_CODECS.has((primaryAudio.codec_name ?? "unknown").toLowerCase()) : false,
     ...tracksOf(raw),
   };
 }
@@ -342,10 +346,17 @@ export function detectMidStreamResolutionChanges(
       }
     }, timeoutMs);
 
+    const unique = new Set<string>();
     proc.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
-      const lines = stdout.split(/\r?\n/).filter(Boolean);
-      const unique = new Set(lines.map((l) => l.replace(/,+$/, "").trim()).filter(Boolean));
+      const lastNewline = stdout.lastIndexOf("\n");
+      if (lastNewline === -1) return;
+      const complete = stdout.slice(0, lastNewline);
+      stdout = stdout.slice(lastNewline + 1);
+      for (const line of complete.split(/\r?\n/)) {
+        const cleaned = line.replace(/,+$/, "").trim();
+        if (cleaned) unique.add(cleaned);
+      }
       if (unique.size > 1 && !completed) {
         completed = true;
         clearTimeout(timer);
@@ -370,8 +381,10 @@ export function detectMidStreamResolutionChanges(
       if (!completed) {
         completed = true;
         clearTimeout(timer);
-        const lines = stdout.split(/\r?\n/).filter(Boolean);
-        const unique = new Set(lines.map((l) => l.replace(/,+$/, "").trim()).filter(Boolean));
+        for (const line of stdout.split(/\r?\n/)) {
+          const cleaned = line.replace(/,+$/, "").trim();
+          if (cleaned) unique.add(cleaned);
+        }
         resolve({
           hasMultipleResolutions: unique.size > 1,
           resolutions: Array.from(unique),

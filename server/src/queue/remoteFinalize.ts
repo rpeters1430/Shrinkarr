@@ -11,6 +11,7 @@ import { replaceOriginal, cleanupTemp } from "./atomicReplace.js";
 import { schedulePostJobHooks } from "./postJobHooks.js";
 import { waitForFileStable } from "../utils/fileLock.js";
 import { decide } from "../scanner/policy.js";
+import { holdSelfWritePaths } from "../scanner/selfWrites.js";
 import { recordNoGainEncode } from "./noGain.js";
 
 function extensionFor(preset: AppContext["config"]["presets"][number]): string {
@@ -51,6 +52,12 @@ export async function finalizeRemoteJob(
     return { ok: false, error: message };
   };
 
+  const leaseKeepalive = setInterval(() => {
+    jobsRepo.extendRemoteLease(job.id, input.workerId, input.leaseId, 90);
+  }, 30_000);
+  leaseKeepalive.unref?.();
+
+  try {
   if (!existsSync(tempOutputPath)) return fail("Remote output file is missing from the shared library mount");
   if (finalPath !== job.filePath && existsSync(finalPath)) return fail(`Cannot convert to ${targetExt}: destination already exists`);
   const stabilityDelay = config.queue.fileStabilityDelaySeconds ?? 15;
@@ -97,6 +104,8 @@ export async function finalizeRemoteJob(
     if (!quality.ok) return fail(`Quality gate failed: ${quality.reason ?? "SSIM score unavailable"}`);
   }
   if (!jobsRepo.isRemoteLeaseCurrent(job.id, input.workerId, input.leaseId)) return fail("Lease expired before output replacement");
+  const replaceLeaseSeconds = Math.max(90, (config.queue.fileLockRetryAttempts ?? 5) * (config.queue.fileLockRetryDelaySeconds ?? 5) + 30);
+  jobsRepo.extendRemoteLease(job.id, input.workerId, input.leaseId, replaceLeaseSeconds);
   let sourceStatBeforeReplace;
   try { sourceStatBeforeReplace = await stat(job.filePath); }
   catch (error) { return fail(`Could not recheck source before replacement: ${(error as Error).message}`); }
@@ -106,48 +115,53 @@ export async function finalizeRemoteJob(
   let outputStat;
   try { outputStat = await stat(tempOutputPath); }
   catch (error) { return fail(`Could not stat verified output: ${(error as Error).message}`); }
+  const releasePaths = holdSelfWritePaths([job.filePath, finalPath]);
   try {
-    await replaceOriginal(job.filePath, tempOutputPath, config.queue.recycleBinPath, {
-      retryAttempts: config.queue.fileLockRetryAttempts,
-      retryDelaySeconds: config.queue.fileLockRetryDelaySeconds,
-      destinationPath: finalPath,
+    try {
+      await replaceOriginal(job.filePath, tempOutputPath, config.queue.recycleBinPath, {
+        retryAttempts: config.queue.fileLockRetryAttempts,
+        retryDelaySeconds: config.queue.fileLockRetryDelaySeconds,
+        destinationPath: finalPath,
+      });
+    } catch (error) {
+      return fail(`Atomic replacement failed: ${(error as Error).message}`);
+    }
+    if (finalPath !== job.filePath) filesRepo.deleteFileByPath(job.filePath);
+    filesRepo.upsertFile({
+      path: finalPath,
+      libraryId: file.libraryId,
+      codec: verified.probe.mediaKind === "audio" ? verified.probe.audioCodec : verified.probe.videoCodec,
+      container: verified.probe.container,
+      sizeBytes: outputStat.size,
+      durationSeconds: verified.probe.durationSeconds,
+      resolution: verified.probe.resolutionLabel,
+      width: verified.probe.width,
+      height: verified.probe.height,
+      bitrateKbps: verified.probe.bitrateKbps,
+      bitDepth: verified.probe.bitDepth,
+      isHdr: verified.probe.isHdr,
+      audioCodec: verified.probe.audioCodec,
+      audioChannels: verified.probe.audioChannels,
+      subtitleCount: verified.probe.subtitleCount,
+      estimatedSavingsBytes: 0,
+      recommendedAction: "Keep",
+      mtimeMs: Math.floor(outputStat.mtimeMs),
+      needsTranscode: false,
+      skipReason: isRemux ? `Remuxed (${decision.reason.replace(/^remux: /, "")})` : `Transcoded by remote worker${input.encoderUsed ? ` via ${input.encoderUsed}` : ""}`,
+      policyMetadata: {
+        mediaKind: verified.probe.mediaKind,
+        fps: verified.probe.fps,
+        colorTransfer: verified.probe.colorTransfer ?? null,
+        isLosslessAudio: verified.probe.isLosslessAudio,
+        audioTracks: verified.probe.audioTracks,
+        subtitleTracks: verified.probe.subtitleTracks,
+        originalLanguage: file.policyMetadata?.originalLanguage,
+      },
     });
-  } catch (error) {
-    return fail(`Atomic replacement failed: ${(error as Error).message}`);
+    if (file.healthStatus === "healthy") filesRepo.setHealth(finalPath, "healthy", file.healthMode, null);
+  } finally {
+    releasePaths();
   }
-  if (finalPath !== job.filePath) filesRepo.deleteFileByPath(job.filePath);
-  filesRepo.upsertFile({
-    path: finalPath,
-    libraryId: file.libraryId,
-    codec: verified.probe.mediaKind === "audio" ? verified.probe.audioCodec : verified.probe.videoCodec,
-    container: verified.probe.container,
-    sizeBytes: outputStat.size,
-    durationSeconds: verified.probe.durationSeconds,
-    resolution: verified.probe.resolutionLabel,
-    width: verified.probe.width,
-    height: verified.probe.height,
-    bitrateKbps: verified.probe.bitrateKbps,
-    bitDepth: verified.probe.bitDepth,
-    isHdr: verified.probe.isHdr,
-    audioCodec: verified.probe.audioCodec,
-    audioChannels: verified.probe.audioChannels,
-    subtitleCount: verified.probe.subtitleCount,
-    estimatedSavingsBytes: 0,
-    recommendedAction: "Keep",
-    mtimeMs: Math.floor(outputStat.mtimeMs),
-    needsTranscode: false,
-    skipReason: isRemux ? `Remuxed (${decision.reason.replace(/^remux: /, "")})` : `Transcoded by remote worker${input.encoderUsed ? ` via ${input.encoderUsed}` : ""}`,
-    policyMetadata: {
-      mediaKind: verified.probe.mediaKind,
-      fps: verified.probe.fps,
-      colorTransfer: verified.probe.colorTransfer ?? null,
-      isLosslessAudio: verified.probe.isLosslessAudio,
-      audioTracks: verified.probe.audioTracks,
-      subtitleTracks: verified.probe.subtitleTracks,
-      originalLanguage: file.policyMetadata?.originalLanguage,
-    },
-  });
-  if (file.healthStatus === "healthy") filesRepo.setHealth(finalPath, "healthy", file.healthMode, null);
   jobsRepo.setRemoteEncoder(job.id, input.workerId, input.leaseId, input.encoderUsed ?? "remote worker");
   jobsRepo.markDone(job.id, outputStat.size, finalPath);
   const done = jobsRepo.getById(job.id);
@@ -170,4 +184,7 @@ export async function finalizeRemoteJob(
   });
   if (done) schedulePostJobHooks(done, config);
   return { ok: true };
+  } finally {
+    clearInterval(leaseKeepalive);
+  }
 }

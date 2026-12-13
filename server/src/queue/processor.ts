@@ -205,7 +205,7 @@ export function startProcessor(deps: WorkerDeps, initialConcurrency?: number): P
   let stopped = false;
   let lastStreamingLogTime = 0;
   let streamingPaused = false;
-  const activeRunners = new Map<string, { job: Job; abortController: AbortController; startTime: number }>();
+  const activeRunners = new Map<string, { job: Job; abortController: AbortController; startTime: number; promise?: Promise<void> }>();
   // Transcodes and health checks run in separate pools so a library-wide
   // health check never takes a transcode slot, or the other way round.
   const activeOfKind = (kind: JobKind) => Array.from(activeRunners.values()).filter((r) => (r.job.kind ?? "transcode") === kind).length;
@@ -325,18 +325,20 @@ export function startProcessor(deps: WorkerDeps, initialConcurrency?: number): P
           if (!job || activeRunners.has(job.id)) break;
 
           const abortController = new AbortController();
-          activeRunners.set(job.id, {
+          const runner = {
             job,
             abortController,
             startTime: Date.now(),
-          });
+            promise: undefined as Promise<void> | undefined,
+          };
+          activeRunners.set(job.id, runner);
           launchedCount++;
           jobsRepo.markRunning(job.id);
 
           const label = kind === "health" ? "health check" : "transcode";
           console.log(`[Queue] Started ${label} runner [${activeIncludingRemote(kind)}/${limitOfKind(kind)}] for "${job.filePath.split(/[/\\]/).pop()}" (Job ID: ${job.id})`);
 
-          processJob(job, deps, abortController.signal)
+          runner.promise = processJob(job, deps, abortController.signal)
             .catch((err) => {
               console.error(`Unexpected error processing job ${job.id}:`, err);
             })
@@ -393,8 +395,15 @@ export function startProcessor(deps: WorkerDeps, initialConcurrency?: number): P
 
       if (activeRunners.size > 0) {
         console.log(`[Queue] Drain timeout reached with ${activeRunners.size} runner(s) still active; aborting and rescheduling.`);
-        for (const [, runner] of activeRunners) {
+        const pending = Array.from(activeRunners.values()).map((runner) => {
           runner.abortController.abort("reschedule");
+          return runner.promise;
+        }).filter((p): p is Promise<void> => p !== undefined);
+        if (pending.length > 0) {
+          await Promise.race([
+            Promise.allSettled(pending),
+            new Promise((resolve) => setTimeout(resolve, 3000)),
+          ]);
         }
         activeRunners.clear();
       }

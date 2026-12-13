@@ -140,6 +140,29 @@ describe("LibraryWatcher incremental scan", () => {
     await watcher.checkAllLibraries({ forceScan: true });
     expect(probeFile).toHaveBeenCalledTimes(1);
   });
+
+  it("removes deleted files from the index and cancels their pending jobs", async () => {
+    const kept = join(root, "kept.mkv");
+    const removed = join(root, "removed.mkv");
+    await writeFile(kept, "kept");
+    await writeFile(removed, "removed");
+    await utimes(kept, hourAgo(), hourAgo());
+    await utimes(removed, hourAgo(), hourAgo());
+
+    const watcher = new LibraryWatcher(() => ({ config, filesRepo, jobsRepo }));
+    await watcher.checkAllLibraries();
+
+    const keptJob = jobsRepo.enqueueJob(kept, config.presets[0].id, 100);
+    const removedJob = jobsRepo.enqueueJob(removed, config.presets[0].id, 100);
+
+    await rm(removed);
+    await watcher.checkAllLibraries();
+
+    expect(filesRepo.getFileByPath(removed)).toBeUndefined();
+    expect(filesRepo.getFileByPath(kept)).toBeDefined();
+    expect(jobsRepo.getById(removedJob.id)?.status).toBe("cancelled");
+    expect(jobsRepo.getById(keptJob.id)?.status).toBe("pending");
+  });
 });
 
 describe("LibraryWatcher lifecycle", () => {

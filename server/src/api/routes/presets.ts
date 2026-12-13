@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { applyConfig } from "../applyConfig.js";
-import { PresetSchema, type Preset } from "../../config/schema.js";
+import { ConfigSchema, PresetSchema, type Preset } from "../../config/schema.js";
 
 export async function presetRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get("/api/presets", async () => {
@@ -43,7 +43,11 @@ export async function presetRoutes(fastify: FastifyInstance): Promise<void> {
     const updatedPresets = [...fastify.ctx.config.presets];
     updatedPresets[index] = parseResult.data;
     const newConfig = { ...fastify.ctx.config, presets: updatedPresets };
-    applyConfig(fastify.ctx, newConfig);
+    const configValidation = ConfigSchema.safeParse(newConfig);
+    if (!configValidation.success) {
+      return reply.code(400).send({ error: configValidation.error.issues[0]?.message ?? "Preset change conflicts with library configuration" });
+    }
+    applyConfig(fastify.ctx, configValidation.data);
 
     return reply.send(parseResult.data);
   });
@@ -68,13 +72,19 @@ export async function presetRoutes(fastify: FastifyInstance): Promise<void> {
     if (filtered.length === fastify.ctx.config.presets.length) {
       return reply.code(404).send({ error: `Preset "${id}" not found` });
     }
-    const usedBy = fastify.ctx.config.libraries.filter((l) => l.presetId === id).map((l) => l.name);
+    const usedBy = fastify.ctx.config.libraries
+      .filter((l) => l.presetId === id || l.rules?.some((r) => r.action.type === "preset" && r.action.presetId === id))
+      .map((l) => l.name);
     if (usedBy.length > 0) {
       return reply.code(409).send({ error: `Preset "${id}" is used by: ${usedBy.join(", ")}. Pick another preset for these libraries first.` });
     }
 
     const newConfig = { ...fastify.ctx.config, presets: filtered };
-    applyConfig(fastify.ctx, newConfig);
+    const configValidation = ConfigSchema.safeParse(newConfig);
+    if (!configValidation.success) {
+      return reply.code(409).send({ error: configValidation.error.issues[0]?.message ?? "Preset cannot be removed while referenced by config" });
+    }
+    applyConfig(fastify.ctx, configValidation.data);
 
     return reply.send({ success: true, id });
   });

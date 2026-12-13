@@ -160,11 +160,23 @@ function checkDecodeDevice(log: JobLog, allowGpu: boolean): () => Promise<string
 
 export async function processJob(job: Job, deps: WorkerDeps, signal?: AbortSignal): Promise<void> {
   if (job.kind === "health") {
-    return processHealthJob(job, deps, signal);
+    try {
+      return await processHealthJob(job, deps, signal);
+    } catch (err) {
+      if (deps.jobsRepo.getById(job.id)?.status === "running") {
+        deps.jobsRepo.markFailed(job.id, `Unexpected error: ${(err as Error).message}`);
+      }
+      throw err;
+    }
   }
   const resources: JobResources = {};
   try {
     await processTranscodeJob(job, deps, resources, signal);
+  } catch (err) {
+    if (deps.jobsRepo.getById(job.id)?.status === "running") {
+      deps.jobsRepo.markFailed(job.id, `Unexpected error: ${(err as Error).message}`);
+    }
+    throw err;
   } finally {
     if (resources.stagedSourcePath) await cleanupTemp(resources.stagedSourcePath);
     resources.releasePaths?.();
@@ -579,7 +591,14 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
       : "SSIM quality gate skipped: video is copied without re-encoding");
   }
 
-  const outputStat = await stat(tempOutputPath);
+  let outputStat;
+  try {
+    outputStat = await stat(tempOutputPath);
+  } catch (err) {
+    await cleanupTemp(tempOutputPath);
+    fail(`Encoded output file could not be inspected: ${(err as Error).message}`);
+    return;
+  }
   if (signal?.aborted) {
     await cleanupTemp(tempOutputPath);
     stop(signal);

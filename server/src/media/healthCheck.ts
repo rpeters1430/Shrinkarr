@@ -73,7 +73,7 @@ export function classifyHealthErrors(errors: string[]): "healthy" | "corrupt" | 
 // up in one of them, and three short decodes take seconds rather than the
 // length of the film.
 export function quickSamplePoints(durationSeconds: number): number[] {
-  if (durationSeconds <= QUICK_SAMPLE_SECONDS * 4) return [0];
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= QUICK_SAMPLE_SECONDS * 4) return [0];
   return [
     0,
     Math.max(0, durationSeconds / 2 - QUICK_SAMPLE_SECONDS / 2),
@@ -91,10 +91,11 @@ export async function runHealthCheck(
   durationSeconds: number,
   options: HealthCheckOptions = {},
 ): Promise<HealthCheckResult> {
+  const safeDuration = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0;
   const runs: Array<{ start?: number; length?: number; expected: number }> =
-    mode === "thorough" || durationSeconds <= QUICK_SAMPLE_SECONDS * 4
-      ? [{ expected: durationSeconds }]
-      : quickSamplePoints(durationSeconds).map((start) => ({ start, length: QUICK_SAMPLE_SECONDS, expected: QUICK_SAMPLE_SECONDS }));
+    mode === "thorough" || safeDuration <= QUICK_SAMPLE_SECONDS * 4
+      ? [{ expected: safeDuration }]
+      : quickSamplePoints(safeDuration).map((start) => ({ start, length: QUICK_SAMPLE_SECONDS, expected: QUICK_SAMPLE_SECONDS }));
 
   // Decodes one run and returns the error lines ffmpeg printed.
   const decodeRun = async (run: (typeof runs)[number], onProgress: (info: ProgressInfo) => void, device?: string) => {

@@ -127,8 +127,17 @@ export async function configRoutes(fastify: FastifyInstance): Promise<void> {
 
   // Sends a test message using the settings in the form, which may not be saved yet.
   fastify.post<{ Body: Partial<Notifications> }>("/api/notifications/test", async (request, reply) => {
+    const body = request.body || {};
+    const savedNotif = fastify.ctx.config.notifications;
+    if (body.ntfyToken === REDACTED) {
+      const savedOrigin = savedNotif?.ntfyUrl ? (() => { try { return new URL(savedNotif.ntfyUrl).origin; } catch { return null; } })() : null;
+      const reqOrigin = body.ntfyUrl ? (() => { try { return new URL(body.ntfyUrl).origin; } catch { return null; } })() : null;
+      if (!savedOrigin || savedOrigin !== reqOrigin) {
+        return reply.code(400).send({ error: "Re-enter the ntfy token when testing a different server URL" });
+      }
+    }
     const parsed = NotificationsSchema.safeParse(
-      mergeNotificationsWithSecrets(request.body || {}, fastify.ctx.config.notifications),
+      mergeNotificationsWithSecrets(body, savedNotif),
     );
     if (!parsed.success) {
       return reply.code(400).send({ error: parsed.error.format() });
@@ -152,27 +161,34 @@ export async function configRoutes(fastify: FastifyInstance): Promise<void> {
         return reply.code(400).send({ error: "service, url, and tokenOrKey are required" });
       }
 
-      const keyToUse = tokenOrKey === REDACTED
-        ? (service === "plex"
-            ? fastify.ctx.config.integrations.plex?.token
-            : (fastify.ctx.config.integrations as Record<string, { apiKey?: string }>)[service]?.apiKey)
-        : tokenOrKey;
-
-      if (!keyToUse) {
-        return reply.code(400).send({ error: "No API key or token found" });
-      }
-
       const cleanUrl = normalizeIntegrationUrl(url);
+      let parsedUrl: URL;
       try {
-        const parsed = new URL(cleanUrl);
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        parsedUrl = new URL(cleanUrl);
+        if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
           return reply.code(400).send({ error: "Only HTTP and HTTPS URLs are allowed" });
         }
-        if (!parsed.hostname) {
+        if (!parsedUrl.hostname) {
           return reply.code(400).send({ error: "Invalid URL: hostname is missing" });
         }
       } catch {
         return reply.code(400).send({ error: "Invalid URL format" });
+      }
+
+      const savedIntegration = (fastify.ctx.config.integrations as Record<string, { url?: string; apiKey?: string; token?: string }>)[service];
+      if (tokenOrKey === REDACTED) {
+        const savedOrigin = savedIntegration?.url ? (() => { try { return new URL(normalizeIntegrationUrl(savedIntegration.url)).origin; } catch { return null; } })() : null;
+        if (!savedOrigin || savedOrigin !== parsedUrl.origin) {
+          return reply.code(400).send({ error: "Re-enter the API key or token when testing a different server URL" });
+        }
+      }
+
+      const keyToUse = tokenOrKey === REDACTED
+        ? (service === "plex" ? savedIntegration?.token : savedIntegration?.apiKey)
+        : tokenOrKey;
+
+      if (!keyToUse) {
+        return reply.code(400).send({ error: "No API key or token found" });
       }
 
       try {

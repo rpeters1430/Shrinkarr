@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   getStats,
   getHardware,
+  getLibraries,
   getPresets,
   getScanStatus,
   getWatcherStatus,
@@ -50,6 +51,7 @@ export function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [hardware, setHardware] = useState<HardwareReport | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
+  const [libraries, setLibraries] = useState<Library[]>([]);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [watcherStatus, setWatcherStatus] = useState<WatcherStatus | null>(null);
   const [optimizing, setOptimizing] = useState<string | null>(null);
@@ -80,6 +82,7 @@ export function Dashboard() {
   function loadData() {
     getStats().then(setStats).catch((err) => setError(String(err)));
     getHardware().then(setHardware).catch(() => {});
+    getLibraries().then(setLibraries).catch(() => {});
     getPresets().then(setPresets).catch(() => {});
     getScanStatus().then((sp) => {
       setScanProgress(sp);
@@ -597,13 +600,16 @@ export function Dashboard() {
                 <button
                   className="btn btn-secondary btn-sm"
                   onClick={() =>
-                    setEditingLibrary({
-                      id: lib.id,
-                      name: lib.name,
-                      path: lib.path,
-                      mediaType: lib.mediaType,
-                      presetId: lib.presetId,
-                    })
+                    setEditingLibrary(
+                      libraries.find((l) => l.id === lib.id) ?? {
+                        id: lib.id,
+                        name: lib.name,
+                        path: lib.path,
+                        mediaType: lib.mediaType,
+                        presetId: lib.presetId,
+                        minFileSizeMb: lib.minFileSizeMb,
+                      },
+                    )
                   }
                   title="Edit folder name, path, or quality preset"
                 >

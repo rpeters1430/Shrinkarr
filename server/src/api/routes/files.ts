@@ -6,8 +6,8 @@ export async function fileRoutes(fastify: FastifyInstance): Promise<void> {
   // "Optimize". Queuing one by hand still works.
   fastify.post<{ Body: { paths?: string[]; ignored?: boolean } }>("/api/files/ignore", async (request, reply) => {
     const { paths, ignored } = request.body || {};
-    if (!Array.isArray(paths) || paths.length === 0 || typeof ignored !== "boolean") {
-      return reply.code(400).send({ error: "paths (a non-empty array) and ignored (true or false) are required" });
+    if (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === "string" && p.length > 0) || typeof ignored !== "boolean") {
+      return reply.code(400).send({ error: "paths (a non-empty array of strings) and ignored (true or false) are required" });
     }
     const { filesRepo, jobsRepo } = fastify.ctx;
     const updated = filesRepo.setIgnored(paths, ignored);
