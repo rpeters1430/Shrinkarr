@@ -192,7 +192,8 @@ function attachProcessListeners(
   signal?: AbortSignal,
   onLog?: (text: string) => void,
   maxOutputBytes?: number,
-): void {
+): () => void {
+  let detached = false;
   let stderrTail = "";
   let writtenBytes = 0;
   let stoppedEarly: OutputTooLargeError | undefined;
@@ -203,6 +204,7 @@ function attachProcessListeners(
   let currentBitrate: string | undefined;
 
   const onAbort = () => {
+    if (detached) return;
     try {
       proc.kill("SIGKILL");
     } catch {
@@ -214,7 +216,7 @@ function attachProcessListeners(
   if (signal) {
     if (signal.aborted) {
       onAbort();
-      return;
+      return () => {};
     }
     signal.addEventListener("abort", onAbort, { once: true });
   }
@@ -275,6 +277,7 @@ function attachProcessListeners(
   });
 
   proc.on("close", (code) => {
+    if (detached) return;
     if (onLog) {
       try {
         onLog(`${logTail.trim() ? `${logTail.trim()}\n` : ""}ffmpeg exited with code ${code}`);
@@ -304,6 +307,11 @@ function attachProcessListeners(
     }
     resolve(stderrTail);
   });
+
+  return () => {
+    detached = true;
+    signal?.removeEventListener("abort", onAbort);
+  };
 }
 
 export async function runTranscode(
@@ -389,9 +397,11 @@ function runTranscodeProcess(
     }
 
     let handledFallback = false;
+    const detachPrimary = attachProcessListeners(proc, sourceDurationSeconds, onProgress, resolve, reject, options.signal, options.onLog, options.maxOutputBytes);
     proc.on("error", (err) => {
       if (!handledFallback && cmd !== "ffmpeg") {
         handledFallback = true;
+        detachPrimary();
         try {
           const fallbackProc = spawn("ffmpeg", fullArgs, {
             windowsHide: true,
@@ -412,10 +422,9 @@ function runTranscodeProcess(
           return;
         }
       }
+      detachPrimary();
       reject(new Error(`Failed to spawn ffmpeg: ${err.message}`));
     });
-
-    attachProcessListeners(proc, sourceDurationSeconds, onProgress, resolve, reject, options.signal, options.onLog, options.maxOutputBytes);
   });
 }
 

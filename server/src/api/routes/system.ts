@@ -2,6 +2,7 @@ import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { resolve, join, dirname, basename } from "node:path";
 import os from "node:os";
 import type { FastifyInstance } from "fastify";
+import { resolveIndexedFileDecision } from "../../scanner/rules.js";
 
 export interface DriveInfo {
   name: string;
@@ -285,17 +286,32 @@ export async function systemRoutes(fastify: FastifyInstance): Promise<void> {
 
   fastify.post("/api/system/optimize-all", async () => {
     const { config, filesRepo, jobsRepo } = fastify.ctx;
-    const eligible = filesRepo.getEligibleFiles();
-    const fallbackPresetId = config.presets[0]?.id || "balanced";
-    const presetByLibrary = new Map(config.libraries.map((l) => [l.id, l.presetId || fallbackPresetId]));
-    const queued = jobsRepo.enqueueJobsBatch(
-      eligible.map((file) => ({
-        filePath: file.path,
-        presetId: presetByLibrary.get(file.libraryId) ?? fallbackPresetId,
-        originalSizeBytes: file.sizeBytes,
-      })),
-    ).length;
+    const fallbackPreset = config.presets[0];
+    const toQueue: Array<{ filePath: string; presetId: string; originalSizeBytes: number }> = [];
 
-    return { queued, totalEligible: eligible.length };
+    for (const library of config.libraries) {
+      const checkDisk = existsSync(library.path);
+      const preset = config.presets.find((p) => p.id === library.presetId) ?? fallbackPreset;
+      if (!preset) continue;
+
+      if ((library.rules?.length ?? 0) === 0) {
+        for (const file of filesRepo.getEligibleFiles(library.id)) {
+          if (!checkDisk || existsSync(file.path)) {
+            toQueue.push({ filePath: file.path, presetId: preset.id, originalSizeBytes: file.sizeBytes });
+          }
+        }
+      } else {
+        for (const file of filesRepo.getFilesByLibrary(library.id)) {
+          if (file.ignored || file.healthStatus === "corrupt" || (checkDisk && !existsSync(file.path))) continue;
+          const resolved = resolveIndexedFileDecision(file, library, config.presets);
+          if (resolved.status === "ready" && resolved.action === "optimize" && resolved.presetId) {
+            toQueue.push({ filePath: file.path, presetId: resolved.presetId, originalSizeBytes: file.sizeBytes });
+          }
+        }
+      }
+    }
+
+    const queued = jobsRepo.enqueueJobsBatch(toQueue).length;
+    return { queued, totalEligible: toQueue.length };
   });
 }

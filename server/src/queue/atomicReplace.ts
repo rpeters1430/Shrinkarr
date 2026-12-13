@@ -46,13 +46,26 @@ export async function replaceOriginal(
       const fileToSwap = isSameDir ? tempOutputPath : stagingPath;
 
       if (existsSync(backupPath)) {
-        try {
-          await unlink(backupPath);
-        } catch (unlinkErr) {
-          if (!isSameDir) await cleanupTemp(stagingPath);
-          throw new Error(`Cannot clear previous backup "${backupPath}": ${(unlinkErr as Error).message}`, {
-            cause: unlinkErr,
-          });
+        if (!existsSync(originalPath)) {
+          // Previous attempt moved originalPath to backupPath and failed to restore it;
+          // recover it now instead of deleting our only copy.
+          try {
+            await rename(backupPath, originalPath);
+          } catch (restoreErr) {
+            if (!isSameDir) await cleanupTemp(stagingPath);
+            throw new Error(`Cannot restore previous backup "${backupPath}": ${(restoreErr as Error).message}`, {
+              cause: restoreErr,
+            });
+          }
+        } else {
+          try {
+            await unlink(backupPath);
+          } catch (unlinkErr) {
+            if (!isSameDir) await cleanupTemp(stagingPath);
+            throw new Error(`Cannot clear previous backup "${backupPath}": ${(unlinkErr as Error).message}`, {
+              cause: unlinkErr,
+            });
+          }
         }
       }
 
@@ -93,9 +106,11 @@ export async function replaceOriginal(
               await rename(backupPath, originalPath);
             }
           } catch {
-            // best-effort rollback; the original replace error below is the one that matters
+            // best-effort rollback; keep the marker if originalPath was not restored
           }
-          await removeReplaceMarker(backupPath);
+          if (existsSync(originalPath)) {
+            await removeReplaceMarker(backupPath);
+          }
           if (!isSameDir) await cleanupTemp(stagingPath);
           const wrappedErr = new Error(
             `Failed to move transcoded file to final destination; restored original: ${(replaceErr as Error).message}`,

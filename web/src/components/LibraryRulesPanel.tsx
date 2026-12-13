@@ -90,6 +90,7 @@ export function LibraryRulesPanel({
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const [saved, setSaved] = useState(true);
+  const [rawConditionInputs, setRawConditionInputs] = useState<Record<string, string>>({});
   const scanKind = presets.find((preset) => preset.id === library.presetId)?.mediaKind ?? "video";
 
   const selectedCount = selectedPaths.size;
@@ -226,9 +227,20 @@ export function LibraryRulesPanel({
                     const next = [...rule.conditions]; next[conditionIndex] = { field: "mediaKind", operator: "equals", value: event.target.value as "video" | "audio" };
                     changeRule(ruleIndex, { conditions: next });
                   }}><option value="video">Video</option><option value="audio">Audio</option></select> :
-                    <input className="form-input" aria-label="Condition value" value={conditionValue(condition)} placeholder={condition.operator === "between" ? "lower, upper" : condition.operator === "oneOf" ? "value1, value2" : "Value"} onChange={(event) => {
-                      const next = [...rule.conditions]; next[conditionIndex] = updateCondition(condition, condition.field, condition.operator, event.target.value);
+                    <input className="form-input" aria-label="Condition value" value={rawConditionInputs[`${rule.id}:${conditionIndex}`] ?? conditionValue(condition)} placeholder={condition.operator === "between" ? "lower, upper" : condition.operator === "oneOf" ? "value1, value2" : "Value"} onChange={(event) => {
+                      const raw = event.target.value;
+                      const key = `${rule.id}:${conditionIndex}`;
+                      setRawConditionInputs((current) => ({ ...current, [key]: raw }));
+                      const next = [...rule.conditions]; next[conditionIndex] = updateCondition(condition, condition.field, condition.operator, raw);
                       changeRule(ruleIndex, { conditions: next });
+                    }} onBlur={() => {
+                      const key = `${rule.id}:${conditionIndex}`;
+                      setRawConditionInputs((current) => {
+                        if (!(key in current)) return current;
+                        const copy = { ...current };
+                        delete copy[key];
+                        return copy;
+                      });
                     }} />}
                   <button className="btn btn-secondary btn-sm" aria-label="Remove condition" disabled={rule.conditions.length <= 1} onClick={() => changeRule(ruleIndex, { conditions: rule.conditions.filter((_, i) => i !== conditionIndex) })}>×</button>
                 </div>

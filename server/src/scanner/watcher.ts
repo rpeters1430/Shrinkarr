@@ -326,7 +326,7 @@ export class LibraryWatcher {
     }
     const existing = filesRepo.getFileMetadataMap(library.id);
     // Remove any deleted files that are no longer on disk
-    pruneLibrary(filesRepo, library, diskPaths, existing.keys());
+    pruneLibrary(filesRepo, library, diskPaths, existing.keys(), jobsRepo);
 
     const shouldAutoOptimize = Boolean(library.autoOptimize || config.watcher?.autoOptimize);
     const settleDelaySeconds = config.watcher?.settleDelaySeconds ?? 15;
@@ -400,6 +400,7 @@ export class LibraryWatcher {
     let done = 0;
     for (const item of toReevaluate) {
       const resolved = resolveIndexedFileDecision(item.record, library, config.presets);
+      const fileName = item.path.split(/[/\\]/).pop() || item.path;
       if (resolved.status === "ready") {
         const decision = resolved.decision!;
         filesRepo.updateRecommendation(item.path, {
@@ -411,7 +412,15 @@ export class LibraryWatcher {
         if (shouldAutoOptimize && decision.shouldTranscode && resolved.presetId) {
           writer.addJob(item.path, resolved.presetId, item.sizeBytes);
         }
-        updateScanStep(++done, item.path.split(/[/\\]/).pop() || item.path, decision.shouldTranscode, decision.estimatedSavingsBytes);
+        updateScanStep(++done, fileName, decision.shouldTranscode, decision.estimatedSavingsBytes);
+      } else {
+        filesRepo.updateRecommendation(item.path, {
+          needsTranscode: false,
+          recommendedAction: "Keep",
+          estimatedSavingsBytes: 0,
+          reason: resolved.reason,
+        });
+        updateScanStep(++done, fileName, false, 0);
       }
     }
     await runWithConcurrency(toProbe, config.scanner?.probeConcurrency ?? 4, async (file) => {

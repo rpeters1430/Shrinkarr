@@ -15,13 +15,29 @@ export async function historyRoutes(fastify: FastifyInstance): Promise<void> {
     if (kind && !KINDS.includes(kind as HistoryKind)) {
       return reply.code(400).send({ error: `Invalid kind "${kind}"` });
     }
+    let parsedLimit: number | undefined;
+    if (limit !== undefined) {
+      const n = Number(limit);
+      if (!Number.isInteger(n) || n < 1) {
+        return reply.code(400).send({ error: `Invalid limit "${limit}"` });
+      }
+      parsedLimit = n;
+    }
+    let parsedOffset: number | undefined;
+    if (offset !== undefined) {
+      const n = Number(offset);
+      if (!Number.isInteger(n) || n < 0) {
+        return reply.code(400).send({ error: `Invalid offset "${offset}"` });
+      }
+      parsedOffset = n;
+    }
     return fastify.ctx.historyRepo.list({
       status: status as HistoryStatus | undefined,
       kind: kind as HistoryKind | undefined,
       libraryId: libraryId || undefined,
       search,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
+      limit: parsedLimit,
+      offset: parsedOffset,
     });
   });
 

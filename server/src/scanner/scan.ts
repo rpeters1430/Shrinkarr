@@ -6,6 +6,7 @@ import type { MediaProbe } from "../media/types.js";
 import { checkFileLockOrBusyAsync } from "../utils/fileLock.js";
 import { runWithConcurrency } from "../utils/pool.js";
 import { walkLibraryEntries, type WalkedFile } from "./walk.js";
+import { isPathInsideLibraries } from "./pathGuard.js";
 import { type PolicyDecision } from "./policy.js";
 import { usesOriginalLanguage } from "../transcode/streams.js";
 import { resolveFileDecision, resolveIndexedFileDecision } from "./rules.js";
@@ -185,6 +186,7 @@ export function pruneLibrary(
   library: Library,
   diskPaths: Set<string>,
   knownExistingPaths?: Iterable<string>,
+  jobsRepo?: JobsRepo,
 ): number {
   if (diskPaths.size === 0) {
     let indexed: number;
@@ -202,7 +204,16 @@ export function pruneLibrary(
       return 0;
     }
   }
-  return filesRepo.pruneMissingFiles(library.id, diskPaths, knownExistingPaths);
+  const prunedFiles = filesRepo.pruneMissingFiles(library.id, diskPaths, knownExistingPaths);
+  if (jobsRepo && diskPaths.size > 0) {
+    const cancelledJobs = jobsRepo.cancelPendingWhere(
+      (filePath) => isPathInsideLibraries(filePath, [library]) && !diskPaths.has(filePath),
+    );
+    if (cancelledJobs > 0) {
+      console.log(`[Scanner] Cancelled ${cancelledJobs} pending job(s) for deleted file(s) in "${library.name}".`);
+    }
+  }
+  return prunedFiles;
 }
 
 function formatBytes(bytes: number): string {
@@ -238,7 +249,7 @@ export async function scanLibrary(
   );
   const diskPaths = new Set(discovered.map((f) => f.path));
   const existingMeta = filesRepo.getFileMetadataMap(library.id);
-  const prunedCount = pruneLibrary(filesRepo, library, diskPaths, existingMeta.keys());
+  const prunedCount = pruneLibrary(filesRepo, library, diskPaths, existingMeta.keys(), jobsRepo);
   if (prunedCount > 0) {
     for (const p of existingMeta.keys()) {
       if (!diskPaths.has(p)) {

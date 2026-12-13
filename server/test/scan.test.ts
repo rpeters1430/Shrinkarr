@@ -199,4 +199,33 @@ describe("scanLibrary", () => {
     const pruned = pruneLibrary(filesRepo, library, new Set(), ["/media/fake1.mkv", "/media/fake2.mkv"]);
     expect(pruned).toBe(0);
   });
+
+  it("cancels pending jobs for deleted files when others remain", async () => {
+    const [first, second] = await writeVideos(2);
+    await scanLibrary(library, preset, filesRepo, jobsRepo);
+
+    const job1 = jobsRepo.enqueueJob(first, preset.id, 1_000_000);
+    const job2 = jobsRepo.enqueueJob(second, preset.id, 1_000_000);
+
+    await rm(first);
+    await scanLibrary(library, preset, filesRepo, jobsRepo);
+
+    expect(jobsRepo.getById(job1.id)?.status).toBe("cancelled");
+    expect(jobsRepo.getById(job2.id)?.status).toBe("pending");
+    expect(filesRepo.getFileByPath(first)).toBeUndefined();
+  });
+
+  it("cancels orphaned pending jobs for files already pruned from the index", async () => {
+    const [first, second] = await writeVideos(2);
+    await scanLibrary(library, preset, filesRepo, jobsRepo);
+
+    const job1 = jobsRepo.enqueueJob(first, preset.id, 1_000_000);
+    await rm(first);
+    filesRepo.deleteFileByPath(first);
+
+    await scanLibrary(library, preset, filesRepo, jobsRepo);
+
+    expect(jobsRepo.getById(job1.id)?.status).toBe("cancelled");
+    expect(filesRepo.getFileByPath(second)).toBeDefined();
+  });
 });
