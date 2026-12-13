@@ -175,7 +175,7 @@ export async function configRoutes(fastify: FastifyInstance): Promise<void> {
         return reply.code(400).send({ error: "Invalid URL format" });
       }
 
-      const savedIntegration = (fastify.ctx.config.integrations as Record<string, { url?: string; apiKey?: string; token?: string }>)[service];
+      const savedIntegration = fastify.ctx.config.integrations[service] as { url?: string; apiKey?: string; token?: string } | undefined;
       if (tokenOrKey === REDACTED) {
         const savedOrigin = savedIntegration?.url ? (() => { try { return new URL(normalizeIntegrationUrl(savedIntegration.url)).origin; } catch { return null; } })() : null;
         if (!savedOrigin || savedOrigin !== parsedUrl.origin) {

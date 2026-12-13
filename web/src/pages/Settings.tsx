@@ -949,6 +949,28 @@ export function Settings() {
             </div>
           </div>
 
+          <div style={{ padding: "1rem 1.25rem", backgroundColor: "var(--bg-surface)", borderRadius: "var(--radius-md)", marginBottom: "1.25rem", border: "1px solid var(--border)" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                style={{ width: "1.15rem", height: "1.15rem", accentColor: "var(--accent-primary)" }}
+                checked={config.integrations.autoReplaceCorrupt ?? false}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    integrations: { ...config.integrations, autoReplaceCorrupt: e.target.checked },
+                  })
+                }
+              />
+              <div>
+                <strong style={{ fontSize: "0.92rem" }}>Auto-replace corrupt files via Sonarr / Radarr</strong>
+                <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                  When a health check confirms a media file is corrupt, delete it in Sonarr/Radarr and trigger an automatic search for a replacement.
+                </div>
+              </div>
+            </label>
+          </div>
+
           <ArrWebhookSettings config={config} setConfig={setConfig} />
         </div>
 

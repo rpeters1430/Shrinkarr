@@ -100,8 +100,10 @@ export const PresetSchema = z.object({
   hwaccel: HwAccelTypeSchema.default("auto"),
   bitDepth: z.union([z.literal(8), z.literal(10)]).default(10),
   preserveHdr: z.boolean().default(true),
-  audioMode: z.enum(["copy", "aac", "ac3", "smart"]).default("copy"),
+  audioMode: z.enum(["copy", "aac", "ac3", "eac3", "opus", "smart"]).default("copy"),
+  normalizeAudio: z.boolean().default(false),
   subtitleMode: z.enum(["copy", "drop"]).default("copy"),
+  extractSubtitles: z.boolean().default(false),
   // Audio-preset-only fields (see mediaKind above).
   targetAudioCodec: z.enum(["opus", "aac", "mp3", "flac"]).default("opus"),
   targetAudioBitrateKbps: z.number().int().min(32).max(960).default(160),
@@ -174,6 +176,7 @@ export const IntegrationsSchema = z.object({
   plex: PlexIntegrationSchema.optional(),
   sonarr: ArrIntegrationSchema.optional(),
   radarr: ArrIntegrationSchema.optional(),
+  autoReplaceCorrupt: z.boolean().optional(),
 });
 
 export const ScheduleWindowSchema = z.object({
@@ -311,7 +314,7 @@ type PresetOutput = z.infer<typeof PresetSchema>;
 type StreamDefaults = Pick<PresetOutput,
   | "keepAudioLanguages" | "keepSubtitleLanguages" | "addStereoAudio" | "maxResolution" | "remuxWhenVideoIsFine"
   | "removeCommentaryTracks" | "removeHearingImpairedSubtitles" | "maxAudioTracksPerLanguage" | "maxSubtitleTracksPerLanguage"
-  | "audioTrackPreference" | "reorderTracks" | "cleanTrackNames" | "remuxOnly">;
+  | "audioTrackPreference" | "reorderTracks" | "cleanTrackNames" | "remuxOnly" | "normalizeAudio" | "extractSubtitles">;
 
 const STREAM_DEFAULTS: StreamDefaults = {
   keepAudioLanguages: [],
@@ -327,6 +330,8 @@ const STREAM_DEFAULTS: StreamDefaults = {
   reorderTracks: false,
   cleanTrackNames: false,
   remuxOnly: false,
+  normalizeAudio: false,
+  extractSubtitles: false,
 };
 
 const BASE_PRESETS: Omit<PresetOutput, keyof StreamDefaults>[] = [

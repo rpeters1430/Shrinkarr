@@ -1,5 +1,5 @@
-import { stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { dirname, posix, resolve } from "node:path";
 import fg from "fast-glob";
 
 const VIDEO_EXTENSIONS = ["mkv", "mp4", "avi", "m4v", "ts", "mov", "wmv", "flv", "webm", "mpg", "mpeg", "vob"];
@@ -72,6 +72,52 @@ const MAX_DEPTH = 24;
 const PROGRESS_EVERY = 250;
 
 /**
+ * Reads any `.shrinkarrignore` files inside the library and turns them into
+ * fast-glob ignore globs. An empty file (or comments-only) ignores the entire
+ * containing directory; otherwise each non-comment line is scoped to that dir.
+ */
+async function loadShrinkarrIgnoreGlobs(normalizedRoot: string): Promise<string[]> {
+  const ignoreFiles = await fg("**/.shrinkarrignore", {
+    cwd: normalizedRoot,
+    onlyFiles: true,
+    dot: true,
+    suppressErrors: true,
+    deep: MAX_DEPTH,
+    ignore: IGNORE_PATTERNS,
+  }).catch(() => [] as string[]);
+
+  const globs: string[] = [];
+  for (const relFile of ignoreFiles) {
+    const content = await readFile(posix.join(normalizedRoot, relFile), "utf8").catch(() => "");
+    const relDir = dirname(relFile) === "." ? "" : dirname(relFile).replace(/\\/g, "/");
+    const lines = content
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"));
+
+    if (lines.length === 0) {
+      globs.push(relDir ? `${relDir}/**` : "**");
+      continue;
+    }
+
+    for (const raw of lines) {
+      const clean = raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "").replace(/\/+$/, "");
+      if (!clean) continue;
+      if (clean === "*") {
+        globs.push(relDir ? `${relDir}/**` : "**");
+      } else if (clean.includes("/")) {
+        const scoped = relDir ? `${relDir}/${clean}` : clean;
+        globs.push(scoped, `${scoped}/**`);
+      } else {
+        const prefix = relDir ? `${relDir}/**/` : "**/";
+        globs.push(`${prefix}${clean}`, `${prefix}${clean}/**`);
+      }
+    }
+  }
+  return globs;
+}
+
+/**
  * Size and mtime come from the walk itself, saving a stat() per file.
  * Unreadable subdirectories are skipped instead of failing the walk.
  */
@@ -87,6 +133,7 @@ export async function walkLibraryEntries(
     throw new Error(`Library path does not exist: "${libraryPath}"`);
   }
   const normalizedPath = libraryPath.replace(/\\/g, "/");
+  const shrinkarrIgnoreGlobs = await loadShrinkarrIgnoreGlobs(normalizedPath);
   const extensions = kind === "audio" ? AUDIO_EXTENSIONS : VIDEO_EXTENSIONS;
   const pattern = `**/*.{${extensions.join(",")}}`;
   const files: WalkedFile[] = [];
@@ -99,7 +146,7 @@ export async function walkLibraryEntries(
       stats: true,
       suppressErrors: true,
       deep: MAX_DEPTH,
-      ignore: [...IGNORE_PATTERNS, ...excludeGlobs(excludePatterns)],
+      ignore: [...IGNORE_PATTERNS, ...excludeGlobs(excludePatterns), ...shrinkarrIgnoreGlobs],
     });
     for await (const raw of stream) {
       const entry = raw as unknown as fg.Entry;

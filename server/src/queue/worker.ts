@@ -21,7 +21,9 @@ import { holdSelfWritePaths } from "../scanner/selfWrites.js";
 import { waitForFileStable } from "../utils/fileLock.js";
 import { getFreeDiskSpaceBytes } from "../utils/diskSpace.js";
 import { lookupOriginalLanguage } from "../integrations/originalLanguage.js";
+import { replaceCorruptMediaInArr } from "../integrations/arrReplace.js";
 import { usesOriginalLanguage } from "../transcode/streams.js";
+import { extractTextSubtitles } from "../transcode/subtitles.js";
 
 // The video path keys off preset.targetContainer (mkv/mp4); music presets pick
 // their extension from the target audio codec instead, since targetContainer
@@ -626,6 +628,13 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
     return;
   }
 
+  if (preset.extractSubtitles && originalProbe.subtitleTracks?.length) {
+    await extractTextSubtitles(job.filePath, finalDestinationPath, originalProbe.subtitleTracks, {
+      signal,
+      onLog: (msg) => log.add(msg),
+    });
+  }
+
   try {
     await replaceOriginal(job.filePath, tempOutputPath, config.queue.recycleBinPath, {
       retryAttempts: lockRetryAttempts,
@@ -806,6 +815,19 @@ async function processHealthJob(job: Job, deps: WorkerDeps, signal?: AbortSignal
       end("done", null);
     } else if (result.status === "corrupt") {
       filesRepo.setHealth(job.filePath, "corrupt", mode, result.errors.join("\n"));
+      if (config.integrations?.autoReplaceCorrupt) {
+        try {
+          const arrResult = await replaceCorruptMediaInArr(job.filePath, config);
+          if (arrResult.replaced) {
+            filesRepo.deleteFileByPath(job.filePath);
+            log.add(arrResult.detail ?? `Triggered ${arrResult.service} replacement for corrupt file.`);
+          } else {
+            log.add("Auto-replace corrupt enabled, but no matching Sonarr/Radarr file was found.");
+          }
+        } catch (arrErr) {
+          log.add(`Auto-replace corrupt failed: ${(arrErr as Error).message}`);
+        }
+      }
       end("failed", `Corrupt: ${result.errors[0]}${result.errors.length > 1 ? ` (+${result.errors.length - 1} more)` : ""}`);
     } else {
       const reason = `Unverifiable: ${result.errors[0] ?? "FFmpeg reported an error that does not confirm media corruption"}`;

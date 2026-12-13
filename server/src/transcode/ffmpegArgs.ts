@@ -399,10 +399,15 @@ export function buildFfmpegArgs(
   }
 
   // Audio configuration
+  let audioEncoded = true;
   if (preset.audioMode === "aac") {
-    args.push("-c:a", "aac", "-b:a", "192k");
+    args.push("-c:a", "aac", "-b:a", options.audioChannels && options.audioChannels > 2 ? "384k" : "192k");
   } else if (preset.audioMode === "ac3") {
     args.push("-c:a", "ac3", "-b:a", "448k");
+  } else if (preset.audioMode === "eac3") {
+    args.push("-c:a", "eac3", "-b:a", options.audioChannels && options.audioChannels > 2 ? "640k" : "256k");
+  } else if (preset.audioMode === "opus") {
+    args.push("-c:a", "libopus", "-b:a", options.audioChannels && options.audioChannels > 2 ? "320k" : "160k");
   } else if (preset.audioMode === "smart") {
     // If source audio is lossless (TrueHD, DTS-HD MA, FLAC, PCM), re-encode to high-efficiency lossy audio
     // (saves 3-5 GB per movie). If already lossy (AAC, AC-3, Opus), copy as-is.
@@ -414,9 +419,15 @@ export function buildFfmpegArgs(
       }
     } else {
       args.push("-c:a", "copy");
+      audioEncoded = false;
     }
   } else {
     args.push("-c:a", "copy");
+    audioEncoded = false;
+  }
+
+  if (preset.normalizeAudio && audioEncoded) {
+    args.push("-af", "loudnorm=I=-16:TP=-1.5:LRA=11");
   }
 
   // The added stereo track is always the last audio output. ffmpeg applies

@@ -75,8 +75,10 @@ export interface Preset {
   hwaccel: HwAccelType;
   bitDepth?: 8 | 10;
   preserveHdr?: boolean;
-  audioMode?: "copy" | "aac" | "ac3" | "smart";
+  audioMode?: "copy" | "aac" | "ac3" | "eac3" | "opus" | "smart";
+  normalizeAudio?: boolean;
   subtitleMode?: "copy" | "drop";
+  extractSubtitles?: boolean;
   targetAudioCodec?: "opus" | "aac" | "mp3" | "flac";
   targetAudioBitrateKbps?: number;
   onlyIfLosslessSource?: boolean;
@@ -321,6 +323,7 @@ export interface IntegrationsConfig {
   plex?: { url: string; token: string; sectionId?: string };
   sonarr?: { url: string; apiKey: string };
   radarr?: { url: string; apiKey: string };
+  autoReplaceCorrupt?: boolean;
 }
 
 export interface NotificationsConfig {
