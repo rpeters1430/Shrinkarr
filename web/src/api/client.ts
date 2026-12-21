@@ -98,7 +98,7 @@ export interface Preset {
   reorderTracks?: boolean;
   cleanTrackNames?: boolean;
   remuxOnly?: boolean;
-  playbackDevice?: "any" | "nvidia-shield";
+  playbackDevice?: "any" | "nvidia-shield" | "fire-tv-stick-4k" | "fire-tv-stick-hd";
 }
 
 export type JobStatus = "pending" | "running" | "done" | "failed" | "cancelled";

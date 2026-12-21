@@ -1,6 +1,6 @@
 import type { Preset } from "../config/schema.js";
 import type { MediaProbe } from "../media/types.js";
-import { PLAYBACK_DEVICE_NAMES, playbackProblem } from "../transcode/devices.js";
+import { effectiveMaxResolution, playbackDeviceName, playbackProblem } from "../transcode/devices.js";
 import { canCopyVideoInto, downscaleTarget, isLegacyContainer, selectStreams } from "../transcode/streams.js";
 
 export interface PolicyDecision {
@@ -234,7 +234,7 @@ function remuxOr(probe: MediaProbe, preset: Preset, library: LibraryPolicyContex
  * resolution limit gives a new fingerprint and a fresh try.
  */
 export function encodeFingerprint(preset: Preset): string {
-  return [preset.id, preset.targetCodec, preset.crf, preset.maxResolution ?? "none"].join("|");
+  return [preset.id, preset.targetCodec, preset.crf, effectiveMaxResolution(preset) ?? "none"].join("|");
 }
 
 export interface LibraryPolicyContext {
@@ -343,7 +343,7 @@ export function decide(
 
   const src = probe.videoCodec.toLowerCase();
   const target = preset.targetCodec.toLowerCase();
-  const scaleTo = downscaleTarget(probe.width, probe.height, preset.maxResolution);
+  const scaleTo = downscaleTarget(probe.width, probe.height, effectiveMaxResolution(preset));
   const codecName = target === "hevc" ? "HEVC" : target === "av1" ? "AV1" : "H.264";
 
   // A file the player can't decode is re-encoded whatever it saves: size
@@ -353,7 +353,7 @@ export function decide(
     const savingsPercent = scaleTo ? estimateDownscaleSavingsPercent(probe, preset, scaleTo.height) : estimateSavingsPercent(probe, preset);
     return {
       shouldTranscode: true,
-      reason: `${unplayable} won't direct-play on ${PLAYBACK_DEVICE_NAMES[preset.playbackDevice]}`,
+      reason: `${unplayable} won't direct-play on ${playbackDeviceName(preset.playbackDevice)}`,
       recommendedAction: scaleTo ? `${codecName} ${scaleTo.height}p` : codecName,
       estimatedSavingsPercent: savingsPercent,
       estimatedSavingsBytes: Math.round((probe.sizeBytes * savingsPercent) / 100),

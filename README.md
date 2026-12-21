@@ -46,11 +46,19 @@ A smart, self-hosted media storage optimizer and automated video transcoder. Des
 
 ---
 
-## Playing on an NVIDIA Shield
+## Playing on an NVIDIA Shield or Fire TV Stick
 
-The Shield TV (2015 to 2019 models) decodes H.264, HEVC (including 10-bit HDR) and 8-bit VP9 in hardware. It has no hardware decoder for AV1 or 10-bit VP9, which is what most YouTube downloads from yt-dlp use, so those stutter or make Jellyfin, Plex or Emby transcode on the fly.
+Most YouTube downloads from yt-dlp are AV1 or 10-bit VP9. Players without a hardware decoder for those stutter or make Jellyfin, Plex or Emby transcode on the fly. Set a preset's **Plays On** option to the player the library is watched on, and its scans re-encode the files that player can't direct-play to the preset's codec:
 
-Set a preset's **Plays On** option to **NVIDIA Shield TV** (`playbackDevice: nvidia-shield`) and its scans re-encode those files to the preset's codec. These encodes skip the size threshold and minimum savings, and the output is kept even when it comes out larger than the source. Files the Shield already plays follow the preset's usual rules. The built-in **YouTube for NVIDIA Shield (HEVC MKV)** preset has it turned on and keeps Opus audio, which Android plays natively.
+| Plays On | `playbackDevice` | Re-encoded |
+| --- | --- | --- |
+| NVIDIA Shield TV (2015 to 2019) | `nvidia-shield` | AV1, 10-bit VP9, 10-bit H.264 |
+| Fire TV Stick 4K (2018) | `fire-tv-stick-4k` | AV1 |
+| Fire TV Stick, Lite or HD (2020 to 2024) | `fire-tv-stick-hd` | AV1, 10-bit H.264, anything above 1080p (scaled to 1080p) |
+
+The Fire TV Stick 4K Max (2021 and 2023), the Fire TV Stick 4K 2nd Gen (2023) and later sticks decode AV1 in hardware, so they need no setting. Limits come from NVIDIA's and Amazon's spec sheets.
+
+These encodes skip the size threshold and minimum savings, and the output is kept even when it comes out larger than the source. Files the player already handles follow the preset's usual rules. All of these players decode Opus audio, so it is left alone. The built-in **YouTube for NVIDIA Shield (HEVC MKV)** preset has the Shield option turned on. For a Fire TV Stick, set **Plays On** in the preset the library uses.
 
 ## Track Cleanup
 
