@@ -152,6 +152,10 @@ export const PresetSchema = z.object({
   // Never re-encode the video: files are only remuxed, and only when the
   // track options above or a legacy container give a reason to.
   remuxOnly: z.boolean().default(false),
+  // The player the library is watched on. Files it can't direct-play are
+  // re-encoded even when that saves no space, and the output may be larger
+  // than the source. "any" turns the check off.
+  playbackDevice: z.enum(["any", "nvidia-shield"]).default("any"),
 });
 
 export const MediaServerIntegrationSchema = z.object({
@@ -314,7 +318,8 @@ type PresetOutput = z.infer<typeof PresetSchema>;
 type StreamDefaults = Pick<PresetOutput,
   | "keepAudioLanguages" | "keepSubtitleLanguages" | "addStereoAudio" | "maxResolution" | "remuxWhenVideoIsFine"
   | "removeCommentaryTracks" | "removeHearingImpairedSubtitles" | "maxAudioTracksPerLanguage" | "maxSubtitleTracksPerLanguage"
-  | "audioTrackPreference" | "reorderTracks" | "cleanTrackNames" | "remuxOnly" | "normalizeAudio" | "extractSubtitles">;
+  | "audioTrackPreference" | "reorderTracks" | "cleanTrackNames" | "remuxOnly" | "normalizeAudio" | "extractSubtitles"
+  | "playbackDevice">;
 
 const STREAM_DEFAULTS: StreamDefaults = {
   keepAudioLanguages: [],
@@ -332,9 +337,10 @@ const STREAM_DEFAULTS: StreamDefaults = {
   remuxOnly: false,
   normalizeAudio: false,
   extractSubtitles: false,
+  playbackDevice: "any",
 };
 
-const BASE_PRESETS: Omit<PresetOutput, keyof StreamDefaults>[] = [
+const BASE_PRESETS: (Omit<PresetOutput, keyof StreamDefaults> & Partial<StreamDefaults>)[] = [
   {
     id: "balanced",
     name: "Balanced (HEVC 10-bit)",
@@ -391,6 +397,29 @@ const BASE_PRESETS: Omit<PresetOutput, keyof StreamDefaults>[] = [
     minSavingsPercent: 15,
     minFileSizeMb: 50,
     skipAlreadyTarget: true,
+  },
+  {
+    // YouTube downloads are mostly AV1 or 10-bit VP9, which the Shield TV
+    // can't decode in hardware. HEVC Main10 in MKV is what it plays best;
+    // Opus audio is left alone since Android decodes it.
+    id: "nvidia-shield-youtube",
+    name: "YouTube for NVIDIA Shield (HEVC MKV)",
+    mediaKind: "video",
+    targetAudioCodec: "opus",
+    targetAudioBitrateKbps: 160,
+    onlyIfLosslessSource: true,
+    targetCodec: "hevc",
+    targetContainer: "mkv",
+    crf: 24,
+    hwaccel: "auto",
+    bitDepth: 10,
+    preserveHdr: true,
+    audioMode: "copy",
+    subtitleMode: "copy",
+    minSavingsPercent: 15,
+    minFileSizeMb: 50,
+    skipAlreadyTarget: true,
+    playbackDevice: "nvidia-shield",
   },
   {
     id: "jellyfin-compat",
@@ -585,6 +614,11 @@ export const ConfigSchema = z.object({
   role: RoleSchema.optional(),
 }).superRefine((config, ctx) => {
   const presets = new Map(config.presets.map((preset) => [preset.id, preset]));
+  config.presets.forEach((preset, presetIndex) => {
+    if (preset.playbackDevice === "nvidia-shield" && preset.targetCodec === "av1") {
+      ctx.addIssue({ code: "custom", path: ["presets", presetIndex, "targetCodec"], message: `Preset ${preset.id} targets the NVIDIA Shield, which can't decode AV1. Use HEVC or H.264.` });
+    }
+  });
   config.libraries.forEach((library, libraryIndex) => {
     const libraryPreset = presets.get(library.presetId) ?? config.presets[0];
     const scanKind = libraryPreset?.mediaKind;

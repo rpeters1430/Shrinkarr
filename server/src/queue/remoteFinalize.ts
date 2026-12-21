@@ -81,7 +81,7 @@ export async function finalizeRemoteJob(
   sourceProbe.originalLanguage = file.policyMetadata?.originalLanguage;
   const decision = decide(sourceProbe, preset, library);
   const isRemux = decision.recommendedAction === "Remux";
-  const verified = await verifyOutput(sourceProbe, tempOutputPath, { enforceSizeReduction: !isRemux });
+  const verified = await verifyOutput(sourceProbe, tempOutputPath, { enforceSizeReduction: !isRemux && !decision.forPlayback });
   if (!verified.ok || !verified.probe) {
     if (verified.reason?.includes("larger than original")) recordNoGainEncode(filesRepo, job.filePath, preset, library, config.presets);
     return fail(`Remote output verification failed: ${verified.reason ?? "output probe unavailable"}`);

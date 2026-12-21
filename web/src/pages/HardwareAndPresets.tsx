@@ -537,7 +537,12 @@ export function HardwareAndPresets() {
                       <select
                         className="form-select"
                         value={editingPreset.targetCodec}
-                        onChange={(e) => setEditingPreset({ ...editingPreset, targetCodec: e.target.value as "hevc" | "av1" | "h264" })}
+                        onChange={(e) => {
+                          const targetCodec = e.target.value as "hevc" | "av1" | "h264";
+                          // The Shield can't decode AV1, so that pairing isn't allowed.
+                          const playbackDevice = targetCodec === "av1" ? "any" : editingPreset.playbackDevice;
+                          setEditingPreset({ ...editingPreset, targetCodec, playbackDevice });
+                        }}
                       >
                         <option value="hevc">HEVC (H.265)</option>
                         <option value="av1">AV1 (Next-Gen)</option>
@@ -627,6 +632,23 @@ export function HardwareAndPresets() {
                       <div style={{ fontSize: "0.75rem", color: "var(--text-dim)", marginTop: "0.2rem" }}>
                         Larger videos are re-encoded at this size, even if already in the target codec
                       </div>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Plays On</label>
+                    <select
+                      className="form-select"
+                      value={editingPreset.playbackDevice ?? "any"}
+                      onChange={(e) => setEditingPreset({ ...editingPreset, playbackDevice: e.target.value as NonNullable<Preset["playbackDevice"]> })}
+                    >
+                      <option value="any">Any device</option>
+                      <option value="nvidia-shield" disabled={editingPreset.targetCodec === "av1"}>NVIDIA Shield TV</option>
+                    </select>
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-dim)", marginTop: "0.2rem" }}>
+                      {editingPreset.playbackDevice === "nvidia-shield"
+                        ? "AV1, 10-bit VP9 and 10-bit H.264 files are re-encoded so the Shield can direct-play them, even if the file gets larger."
+                        : "Pick the player this library is watched on to re-encode files it can't direct-play."}
                     </div>
                   </div>
 

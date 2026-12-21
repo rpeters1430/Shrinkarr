@@ -98,6 +98,7 @@ export interface Preset {
   reorderTracks?: boolean;
   cleanTrackNames?: boolean;
   remuxOnly?: boolean;
+  playbackDevice?: "any" | "nvidia-shield";
 }
 
 export type JobStatus = "pending" | "running" | "done" | "failed" | "cancelled";

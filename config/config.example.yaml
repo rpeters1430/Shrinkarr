@@ -53,6 +53,11 @@ presets:
     # Never re-encode: only remux when the track cleanup or container calls
     # for it.
     # remuxOnly: false
+    # The player the library is watched on: any or nvidia-shield. With
+    # nvidia-shield, files the Shield can't direct-play (AV1, 10-bit VP9,
+    # 10-bit H.264) are re-encoded even when that makes them larger. Needs
+    # targetCodec hevc or h264.
+    # playbackDevice: any
 
 # Uncomment and fill in the services you want Shrinkarr to notify after a
 # successful transcode. All are optional.

@@ -124,7 +124,8 @@ export async function runRemoteWorker(options: { coordinator: string; token: str
       }
       const inputProbe = await probeFile(inputPath);
       inputProbe.originalLanguage = assignment.originalLanguage;
-      const isRemux = decide(inputProbe, assignment.preset).recommendedAction === "Remux";
+      const decision = decide(inputProbe, assignment.preset);
+      const isRemux = decision.recommendedAction === "Remux";
       let resolutionCheck = { hasMultipleResolutions: false, resolutions: [] as string[] };
       if (inputProbe.mediaKind === "video" && assignment.preset.hwaccel !== "cpu" && !isRemux) {
         try { resolutionCheck = await detectMidStreamResolutionChanges(inputPath); } catch { /* Non-fatal preflight */ }
@@ -143,7 +144,7 @@ export async function runRemoteWorker(options: { coordinator: string; token: str
         const result = await runTranscodeWithFallback(inputPath, outputPath, assignment.preset, inputProbe.durationSeconds,
           (progress) => { percent = progress.percent; }, {
             signal: abort.signal,
-            maxOutputBytes: isRemux ? undefined : inputProbe.sizeBytes,
+            maxOutputBytes: isRemux || decision.forPlayback ? undefined : inputProbe.sizeBytes,
             onEncoderSelected: (encoderId) => { console.log(`[Worker] ${basename(inputPath)} using ${encoderId}`); },
           }, {
             isHdr: inputProbe.isHdr,
