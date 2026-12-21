@@ -341,9 +341,14 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
   const library = config.libraries.find((l) => l.id === fileRec?.libraryId);
   const decision = decide(originalProbe, preset, library);
   const isRemux = decision.recommendedAction === "Remux";
+  // Re-encodes have to come out smaller, unless the file is re-encoded so
+  // the preset's playback device can play it.
+  const mustShrink = !isRemux && !decision.forPlayback;
   if (isRemux) {
     historyKind = "remux";
     log.add(`Remuxing without re-encoding the video (${decision.reason.replace(/^remux: /, "")})`);
+  } else if (decision.forPlayback) {
+    log.add(`Re-encoding for playback: ${decision.reason}. The output is kept even if it's larger.`);
   } else if (preset.mediaKind !== "audio" && originalProbe.noGainEncodes?.includes(encodeFingerprint(preset))) {
     fail("Skipped: encoding this file with this preset made it larger before. Change the preset's codec, quality or resolution limit to try again.");
     return;
@@ -461,7 +466,7 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
         onLog: (text) => log.add(text),
         // Re-encodes have to come out smaller (see verifyOutput below), so
         // there's no point finishing one that won't.
-        maxOutputBytes: isRemux ? undefined : originalProbe.sizeBytes,
+        maxOutputBytes: mustShrink ? originalProbe.sizeBytes : undefined,
         onEncoderSelected: (encoderId, mode, fallbackReason) => {
           const varResSuffix = (mode === "gpu-encode" && hasMultipleResolutions)
             ? " (variable resolution)"
@@ -531,7 +536,7 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
 
   // A remux can legitimately grow the file (an added stereo track, a
   // container with more overhead), so only re-encodes must come out smaller.
-  const verifyResult = await verifyOutput(originalProbe, tempOutputPath, { enforceSizeReduction: !isRemux });
+  const verifyResult = await verifyOutput(originalProbe, tempOutputPath, { enforceSizeReduction: mustShrink });
   if (signal?.aborted) {
     await cleanupTemp(tempOutputPath);
     stop(signal);
@@ -608,7 +613,7 @@ async function processTranscodeJob(job: Job, deps: WorkerDeps, resources: JobRes
   }
   const newSizeBytes = outputStat.size;
 
-  if (!isRemux && originalProbe.sizeBytes > 0 && newSizeBytes >= originalProbe.sizeBytes) {
+  if (mustShrink && originalProbe.sizeBytes > 0 && newSizeBytes >= originalProbe.sizeBytes) {
     await cleanupTemp(tempOutputPath);
     fail(`Output size (${(newSizeBytes / (1024 * 1024)).toFixed(1)}MB) was not smaller than original (${(originalProbe.sizeBytes / (1024 * 1024)).toFixed(1)}MB). Kept original file.`);
     return;

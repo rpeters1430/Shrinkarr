@@ -46,6 +46,12 @@ A smart, self-hosted media storage optimizer and automated video transcoder. Des
 
 ---
 
+## Playing on an NVIDIA Shield
+
+The Shield TV (2015 to 2019 models) decodes H.264, HEVC (including 10-bit HDR) and 8-bit VP9 in hardware. It has no hardware decoder for AV1 or 10-bit VP9, which is what most YouTube downloads from yt-dlp use, so those stutter or make Jellyfin, Plex or Emby transcode on the fly.
+
+Set a preset's **Plays On** option to **NVIDIA Shield TV** (`playbackDevice: nvidia-shield`) and its scans re-encode those files to the preset's codec. These encodes skip the size threshold and minimum savings, and the output is kept even when it comes out larger than the source. Files the Shield already plays follow the preset's usual rules. The built-in **YouTube for NVIDIA Shield (HEVC MKV)** preset has it turned on and keeps Opus audio, which Android plays natively.
+
 ## Track Cleanup
 
 Presets can strip and tidy audio and subtitle tracks, along the lines of [Muxarr](https://github.com/KirovAir/muxarr). The track options only change which streams are mapped and their metadata, so they apply the same way to a hardware encode (AMF, QSV, NVENC, VAAPI, VideoToolbox), a CPU encode, or a remux that copies the video. All of them are off by default and live in the preset editor under **Hardware & Presets**:

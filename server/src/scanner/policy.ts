@@ -1,5 +1,6 @@
 import type { Preset } from "../config/schema.js";
 import type { MediaProbe } from "../media/types.js";
+import { PLAYBACK_DEVICE_NAMES, playbackProblem } from "../transcode/devices.js";
 import { canCopyVideoInto, downscaleTarget, isLegacyContainer, selectStreams } from "../transcode/streams.js";
 
 export interface PolicyDecision {
@@ -8,6 +9,9 @@ export interface PolicyDecision {
   recommendedAction: string;
   estimatedSavingsPercent: number;
   estimatedSavingsBytes: number;
+  // Set when the file is re-encoded because the preset's playback device
+  // can't play it. Such an encode is kept even if it comes out larger.
+  forPlayback?: boolean;
 }
 
 export function getExpectedTargetBitrateKbps(
@@ -340,6 +344,23 @@ export function decide(
   const src = probe.videoCodec.toLowerCase();
   const target = preset.targetCodec.toLowerCase();
   const scaleTo = downscaleTarget(probe.width, probe.height, preset.maxResolution);
+  const codecName = target === "hevc" ? "HEVC" : target === "av1" ? "AV1" : "H.264";
+
+  // A file the player can't decode is re-encoded whatever it saves: size
+  // thresholds and "already efficient" don't apply.
+  const unplayable = playbackProblem(probe, preset.playbackDevice);
+  if (unplayable) {
+    const savingsPercent = scaleTo ? estimateDownscaleSavingsPercent(probe, preset, scaleTo.height) : estimateSavingsPercent(probe, preset);
+    return {
+      shouldTranscode: true,
+      reason: `${unplayable} won't direct-play on ${PLAYBACK_DEVICE_NAMES[preset.playbackDevice]}`,
+      recommendedAction: scaleTo ? `${codecName} ${scaleTo.height}p` : codecName,
+      estimatedSavingsPercent: savingsPercent,
+      estimatedSavingsBytes: Math.round((probe.sizeBytes * savingsPercent) / 100),
+      forPlayback: true,
+    };
+  }
+
   // A file already in the target codec still gets re-encoded when it has to
   // be scaled down; otherwise the most it needs is a remux.
   if (!scaleTo && preset.skipAlreadyTarget && (src === target || (src === "h265" && target === "hevc") || (src === "av1" && target === "hevc"))) {
@@ -389,7 +410,6 @@ export function decide(
     });
   }
 
-  const codecName = target === "hevc" ? "HEVC" : target === "av1" ? "AV1" : "H.264";
   return {
     shouldTranscode: true,
     reason: "eligible",
