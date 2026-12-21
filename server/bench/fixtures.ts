@@ -48,6 +48,9 @@ export const BASE_PRESET: Preset = {
   reorderTracks: false,
   cleanTrackNames: false,
   remuxOnly: false,
+  normalizeAudio: false,
+  extractSubtitles: false,
+  playbackDevice: "any",
 };
 
 /** One preset per hardware backend / target codec combination the app supports. */
