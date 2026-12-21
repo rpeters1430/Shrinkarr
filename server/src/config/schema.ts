@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { deviceAcceptsTarget, playbackDeviceName } from "../transcode/devices.js";
 
 const StringRuleConditionSchema = z.discriminatedUnion("field", [
   z.object({ field: z.literal("videoCodec"), operator: z.enum(["equals", "oneOf", "contains"]), value: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]) }),
@@ -154,8 +155,9 @@ export const PresetSchema = z.object({
   remuxOnly: z.boolean().default(false),
   // The player the library is watched on. Files it can't direct-play are
   // re-encoded even when that saves no space, and the output may be larger
-  // than the source. "any" turns the check off.
-  playbackDevice: z.enum(["any", "nvidia-shield"]).default("any"),
+  // than the source; files above its resolution are scaled down to it. "any"
+  // turns the check off. Limits per device are in transcode/devices.ts.
+  playbackDevice: z.enum(["any", "nvidia-shield", "fire-tv-stick-4k", "fire-tv-stick-hd"]).default("any"),
 });
 
 export const MediaServerIntegrationSchema = z.object({
@@ -615,8 +617,8 @@ export const ConfigSchema = z.object({
 }).superRefine((config, ctx) => {
   const presets = new Map(config.presets.map((preset) => [preset.id, preset]));
   config.presets.forEach((preset, presetIndex) => {
-    if (preset.playbackDevice === "nvidia-shield" && preset.targetCodec === "av1") {
-      ctx.addIssue({ code: "custom", path: ["presets", presetIndex, "targetCodec"], message: `Preset ${preset.id} targets the NVIDIA Shield, which can't decode AV1. Use HEVC or H.264.` });
+    if (!deviceAcceptsTarget(preset.playbackDevice, preset.targetCodec)) {
+      ctx.addIssue({ code: "custom", path: ["presets", presetIndex, "targetCodec"], message: `Preset ${preset.id} plays on ${playbackDeviceName(preset.playbackDevice)}, which can't decode ${preset.targetCodec.toUpperCase()}. Use HEVC or H.264.` });
     }
   });
   config.libraries.forEach((library, libraryIndex) => {

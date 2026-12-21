@@ -53,10 +53,12 @@ presets:
     # Never re-encode: only remux when the track cleanup or container calls
     # for it.
     # remuxOnly: false
-    # The player the library is watched on: any or nvidia-shield. With
-    # nvidia-shield, files the Shield can't direct-play (AV1, 10-bit VP9,
-    # 10-bit H.264) are re-encoded even when that makes them larger. Needs
-    # targetCodec hevc or h264.
+    # The player the library is watched on: any, nvidia-shield,
+    # fire-tv-stick-4k (2018 model) or fire-tv-stick-hd (Fire TV Stick 3rd
+    # Gen, Lite or HD, 2020-2024). Files it can't direct-play (AV1 on all
+    # three; 10-bit VP9 and 10-bit H.264 on the Shield; 10-bit H.264 and
+    # anything above 1080p on fire-tv-stick-hd) are re-encoded even when that
+    # makes them larger. Needs targetCodec hevc or h264.
     # playbackDevice: any
 
 # Uncomment and fill in the services you want Shrinkarr to notify after a

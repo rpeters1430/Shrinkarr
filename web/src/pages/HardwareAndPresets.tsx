@@ -26,6 +26,13 @@ function parseLanguages(text: string): string[] {
   return text.split(/[,\s]+/).map((part) => part.trim().toLowerCase()).filter(Boolean);
 }
 
+const PLAYBACK_HELP: Record<NonNullable<Preset["playbackDevice"]>, string> = {
+  any: "Pick the player this library is watched on to re-encode files it can't direct-play. Fire TV Stick 4K Max and sticks from 2023 on play AV1, so they need no setting.",
+  "nvidia-shield": "AV1, 10-bit VP9 and 10-bit H.264 files are re-encoded so the Shield can direct-play them, even if the file gets larger.",
+  "fire-tv-stick-4k": "AV1 files are re-encoded so the stick can direct-play them, even if the file gets larger.",
+  "fire-tv-stick-hd": "AV1, 10-bit H.264 and anything above 1080p is re-encoded at up to 1080p so the stick can direct-play it, even if the file gets larger.",
+};
+
 export function HardwareAndPresets() {
   const [hardware, setHardware] = useState<HardwareReport | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -539,7 +546,7 @@ export function HardwareAndPresets() {
                         value={editingPreset.targetCodec}
                         onChange={(e) => {
                           const targetCodec = e.target.value as "hevc" | "av1" | "h264";
-                          // The Shield can't decode AV1, so that pairing isn't allowed.
+                          // None of the listed players decode AV1, so that pairing isn't allowed.
                           const playbackDevice = targetCodec === "av1" ? "any" : editingPreset.playbackDevice;
                           setEditingPreset({ ...editingPreset, targetCodec, playbackDevice });
                         }}
@@ -644,11 +651,11 @@ export function HardwareAndPresets() {
                     >
                       <option value="any">Any device</option>
                       <option value="nvidia-shield" disabled={editingPreset.targetCodec === "av1"}>NVIDIA Shield TV</option>
+                      <option value="fire-tv-stick-4k" disabled={editingPreset.targetCodec === "av1"}>Fire TV Stick 4K (2018)</option>
+                      <option value="fire-tv-stick-hd" disabled={editingPreset.targetCodec === "av1"}>Fire TV Stick, Lite or HD (2020-2024)</option>
                     </select>
                     <div style={{ fontSize: "0.75rem", color: "var(--text-dim)", marginTop: "0.2rem" }}>
-                      {editingPreset.playbackDevice === "nvidia-shield"
-                        ? "AV1, 10-bit VP9 and 10-bit H.264 files are re-encoded so the Shield can direct-play them, even if the file gets larger."
-                        : "Pick the player this library is watched on to re-encode files it can't direct-play."}
+                      {PLAYBACK_HELP[editingPreset.playbackDevice ?? "any"]}
                     </div>
                   </div>
 

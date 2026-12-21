@@ -1,4 +1,5 @@
 import { extname } from "node:path";
+import { effectiveMaxResolution } from "./devices.js";
 import type { Preset } from "../config/schema.js";
 import type { AudioTrack, SubtitleTrack } from "../media/types.js";
 import { downscaleTarget, selectStreams } from "./streams.js";
@@ -362,7 +363,7 @@ export function buildFfmpegArgs(
   // Downscale. Frames that stay on the GPU have to be scaled there, by the
   // scaler already in the chain; everything else uses the software scaler
   // ahead of any upload.
-  const scaleTo = copyVideo ? null : downscaleTarget(options.sourceWidth ?? 0, options.sourceHeight ?? 0, preset.maxResolution);
+  const scaleTo = copyVideo ? null : downscaleTarget(options.sourceWidth ?? 0, options.sourceHeight ?? 0, effectiveMaxResolution(preset));
   if (scaleTo) {
     const vfIndex = args.indexOf("-vf");
     const gpuScaler = encoder.includes("vaapi") && options.hwDecode
